@@ -6,3 +6,11 @@ import { afterEach } from 'vitest';
 afterEach(() => {
   cleanup();
 });
+
+// jsdom has no layout: ProseMirror's scrollIntoView (tiptap's `focus()`) asks a
+// Range for its rectangles and would throw an uncaught error in the editor tests.
+const noRects = () => [] as unknown as DOMRectList;
+if (typeof Range !== 'undefined') {
+  Range.prototype.getClientRects ??= noRects;
+  Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+}

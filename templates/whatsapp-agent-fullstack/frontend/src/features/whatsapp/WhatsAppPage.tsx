@@ -28,6 +28,7 @@ import type { LiveState } from './realtime';
 import { isWindowOpen, totalUnread, windowHoursLeft } from './services/mappers';
 import {
   markConversationRead,
+  pressButton,
   sendAgentMessage,
   sendMedia,
   sendMessage,
@@ -35,7 +36,19 @@ import {
   setControl,
   usingDemoData,
 } from './services/whatsappService';
-import type { ChatMessage, ControlMode, SendTemplateInput } from './types';
+import type {
+  ButtonOption,
+  ChatMessage,
+  ControlMode,
+  PressApplied,
+  SendTemplateInput,
+} from './types';
+
+const PRESS_TOAST: Record<PressApplied, string> = {
+  mode_changed: 'Listo: la conversación cambió',
+  agent_queued: 'El Agente IA está respondiendo',
+  recorded: 'Pulsación anotada',
+};
 
 const LIVE_LABEL: Record<LiveState, { text: string; pill: string; dot: string }> = {
   connecting: { text: 'Conectando…', pill: 'bg-muted', dot: 'bg-muted-foreground' },
@@ -59,6 +72,8 @@ export function WhatsAppPage() {
   const [templateOpen, setTemplateOpen] = useState(false);
   const [templatePhone, setTemplatePhone] = useState<string | null>(null);
   const [changingControl, setChangingControl] = useState(false);
+  // The option being sent.
+  const [pressing, setPressing] = useState<{ messageId: string; optionId: string } | null>(null);
   const [maximized, setMaximized] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const thread = useConversation(selected);
@@ -189,6 +204,23 @@ export function WhatsAppPage() {
     }
   };
 
+  /** Presses an option for the customer: same effect as tapping it in WhatsApp. */
+  const press = async (message: ChatMessage, option: ButtonOption) => {
+    if (!selected || pressing) return;
+    const phone = selected;
+    setPressing({ messageId: message.id, optionId: option.id });
+    try {
+      const result = await pressButton(phone, message.id, option.id);
+      if (result.conversation) inbox.apply(result.conversation);
+      if (result.notice && phone === selected) thread.add(result.notice);
+      toast.success(PRESS_TOAST[result.applied]);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo pulsar la opción.');
+    } finally {
+      setPressing(null);
+    }
+  };
+
   /** A team message while the conversation is taken: the customer sees it and the agent answers. */
   const sendToAgent = async (text: string) => {
     if (!selected) return;
@@ -296,6 +328,9 @@ export function WhatsAppPage() {
             loadingOlder={thread.loadingOlder}
             onLoadOlder={thread.loadOlder}
             onMediaExpired={thread.reload}
+            onPressOption={(message, option) => void press(message, option)}
+            pressing={pressing}
+            windowOpen={windowOpen}
             header={
               <div className='flex flex-wrap items-center justify-between gap-2.5'>
                 <div className='flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2'>

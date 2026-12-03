@@ -20,6 +20,19 @@ describe('friendlyError', () => {
     );
   });
 
+  it('explains the button press codes', () => {
+    expect(friendlyError(409, { error: { code: 'NOT_INTERACTIVE' } }, 'x')).toBe(
+      'Ese mensaje no tiene botones que se puedan pulsar.'
+    );
+    expect(friendlyError(409, { error: { code: 'UNKNOWN_OPTION' } }, 'x')).toContain(
+      'Esa opción ya no existe'
+    );
+    expect(friendlyError(409, { error: { code: 'WINDOW_CLOSED' } }, 'x')).toContain('plantilla');
+    expect(friendlyError(404, { error: { code: 'NOT_FOUND' } }, 'x')).toContain(
+      'No encontramos lo que buscas'
+    );
+  });
+
   it('falls back to the HTTP status', () => {
     expect(friendlyError(403, null, 'x')).toBe('Tu perfil no permite hacer esto.');
     expect(

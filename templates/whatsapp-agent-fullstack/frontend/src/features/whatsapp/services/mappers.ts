@@ -1,4 +1,5 @@
 import type {
+  ButtonOption,
   ChatMessage,
   ContactCard,
   Conversation,
@@ -184,6 +185,18 @@ export function interactiveParts(message: string): { body: string; buttons: stri
   return { body: message.slice(0, match.index).trimEnd(), buttons };
 }
 
+/** The ids and titles of a message's buttons or list rows; `[]` when it carries none. */
+function toButtonOptions(raw: Record<string, unknown>): ButtonOption[] {
+  const list = raw.buttonOptions ?? raw.button_options;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap(item => {
+    const option = record(item);
+    const id = text(option.id);
+    const title = text(option.title);
+    return id && title ? [{ id, title }] : [];
+  });
+}
+
 /** A stored message from the API or a realtime payload; `null` if unusable. */
 export function toChatMessage(item: unknown): ChatMessage | null {
   if (!item || typeof item !== 'object') return null;
@@ -201,12 +214,14 @@ export function toChatMessage(item: unknown): ChatMessage | null {
   const referral = toReferral(raw.referral);
   const reaction = text(record(raw.reaction).emoji);
   const interactive = kind === 'interactive' ? interactiveParts(text(raw.message)) : undefined;
+  const buttonOptions = kind === 'interactive' ? toButtonOptions(raw) : [];
   return {
     id: text(raw.message_id) || `${timestamp}-${direction}`,
     direction,
     kind,
     text: interactive ? interactive.body : text(raw.message),
     ...(interactive ? { buttons: interactive.buttons } : {}),
+    ...(buttonOptions.length ? { buttonOptions } : {}),
     timestamp,
     ...(raw.sent_by === 'human' ? { sentBy: text(raw.sent_by_name) || 'Operador' } : {}),
     ...(STATUSES.includes(status) ? { status } : {}),

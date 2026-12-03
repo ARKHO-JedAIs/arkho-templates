@@ -22,6 +22,7 @@ import {
 import { cn } from '@/lib/utils';
 import { formatBytes, mapsUrl } from '../services/mappers';
 import type {
+  ButtonOption,
   ChatMessage,
   ContactCard,
   FlowReply,
@@ -352,6 +353,60 @@ export function QuotedBlock({ quoted }: { quoted: ChatMessage | undefined }) {
     <div className='mb-1 rounded-lg border-l-4 border-primary bg-background/60 px-2 py-1'>
       <p className='text-[11px] font-semibold text-primary'>{label}</p>
       <p className='line-clamp-2 text-xs text-foreground-secondary'>{textValue}</p>
+    </div>
+  );
+}
+
+interface MessageOptionsProps {
+  options: readonly ButtonOption[];
+  /** Pressing is possible: the 24 hour window is open and the page handles it. */
+  windowOpen: boolean;
+  /** The option being pressed right now, in this message. */
+  pressingId?: string | null;
+  /** Another press is in flight: every option stays disabled until it ends. */
+  busy?: boolean;
+  onPress: (option: ButtonOption) => void;
+}
+
+/** The buttons or list rows of our message, as WhatsApp's reply buttons: pressing one acts for the customer. */
+export function MessageOptions({
+  options,
+  windowOpen,
+  pressingId,
+  busy,
+  onPress,
+}: MessageOptionsProps) {
+  return (
+    <div className='flex flex-col gap-1 border-t border-border pt-2'>
+      <ul className='flex flex-col gap-1' aria-label='Botones'>
+        {options.map(option => {
+          const pressing = pressingId === option.id;
+          return (
+            <li key={option.id}>
+              <button
+                type='button'
+                aria-label={`Pulsar «${option.title}»`}
+                disabled={!windowOpen || busy}
+                aria-busy={pressing}
+                onClick={() => onPress(option)}
+                className={cn(
+                  'flex w-full items-center justify-center gap-1.5 rounded-md bg-background/70 px-2 py-1.5 text-center text-xs font-semibold text-primary transition-colors',
+                  'hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-background/70'
+                )}
+              >
+                {pressing ? <Loader2 className='h-3.5 w-3.5 animate-spin' aria-hidden /> : null}
+                {option.title}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {windowOpen ? null : (
+        <p className='text-center text-[11px] text-foreground-secondary'>
+          Requiere plantilla: pasaron más de 24 h desde el último mensaje del cliente.
+        </p>
+      )}
     </div>
   );
 }

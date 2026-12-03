@@ -2,6 +2,7 @@ import { fetchOrFail, friendlyError } from '@/lib/apiErrors';
 import { parseJsonBody } from '@/lib/apiFetch';
 import { authHeaders, isMockAuth } from '@/lib/auth/session';
 import type {
+  ButtonPressResult,
   ChatMessage,
   ControlMode,
   Conversation,
@@ -343,4 +344,31 @@ export async function sendAgentMessage(phone: string, text: string): Promise<Cha
     'No se pudo enviar el mensaje'
   );
   return toChatMessage(data);
+}
+
+const APPLIED = ['mode_changed', 'agent_queued', 'recorded'] as const;
+
+/**
+ * Presses a button or list row of a message we sent, on behalf of the customer
+ * (`POST /whatsapp/button-press`): the same effect as if they tapped it in
+ * WhatsApp. Returns the notice stored for the press, the updated conversation
+ * and how it was applied.
+ */
+export async function pressButton(
+  phone: string,
+  messageId: string,
+  optionId: string
+): Promise<ButtonPressResult> {
+  if (usingDemoData) return mockWhatsApp.pressButton(phone, messageId, optionId);
+  const data = await request<{ notice?: unknown; conversation?: unknown; applied?: string }>(
+    '/whatsapp/button-press',
+    { method: 'POST', body: JSON.stringify({ phone, messageId, optionId }) },
+    'No se pudo pulsar la opción'
+  );
+  const applied = APPLIED.find(value => value === data?.applied) ?? 'recorded';
+  return {
+    notice: toChatMessage(data?.notice),
+    conversation: toConversation(data?.conversation),
+    applied,
+  };
 }

@@ -30,6 +30,8 @@ const BY_CODE: Record<string, string> = {
   NOT_TAKEN: 'Primero toma la conversación para escribir mientras el Agente IA responde.',
   WINDOW_CLOSED:
     'Pasaron más de 24 h desde el último mensaje del cliente: solo puedes escribirle con una plantilla.',
+  NOT_INTERACTIVE: 'Ese mensaje no tiene botones que se puedan pulsar.',
+  UNKNOWN_OPTION: 'Esa opción ya no existe en el mensaje. Recarga la página e intenta nuevamente.',
   AGENT_DISABLED: 'El Agente IA está desactivado, así que no puede responder al cliente.',
   SOCIAL_MESSAGING_ERROR: `No pudimos conectarnos con WhatsApp. ${TRY_AGAIN}`,
 };

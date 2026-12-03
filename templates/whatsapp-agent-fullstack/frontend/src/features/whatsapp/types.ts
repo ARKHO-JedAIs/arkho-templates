@@ -64,6 +64,7 @@ export interface InboxEvent {
     | 'conversation_released'
     | 'choice_asked'
     | 'choice_made'
+    | 'button_pressed_web'
     | (string & {});
   /** Who did it: a username or an email. */
   by: string;
@@ -107,6 +108,23 @@ export interface ReplyPayload {
   description?: string;
 }
 
+/** One button or list row of a message we sent. */
+export interface ButtonOption {
+  id: string;
+  title: string;
+}
+
+/** How the backend applied a button pressed from the web. */
+export type PressApplied = 'mode_changed' | 'agent_queued' | 'recorded';
+
+/** What `POST /whatsapp/button-press` answers. */
+export interface ButtonPressResult {
+  /** The internal notice stored for the press; `null` if it was not usable. */
+  notice: ChatMessage | null;
+  conversation: Conversation | null;
+  applied: PressApplied;
+}
+
 /** What a contact submitted in a WhatsApp Flow. */
 export interface FlowReply {
   body: string;
@@ -142,6 +160,12 @@ export interface ChatMessage {
   flow?: FlowReply;
   /** `kind: 'interactive'` only: the titles of its buttons or list. */
   buttons?: string[];
+  /**
+   * `kind: 'interactive'` only: the buttons or list rows with their ids, in
+   * order. Present, they can be pressed from the web; absent (older messages),
+   * only their titles are known.
+   */
+  buttonOptions?: ButtonOption[];
   order?: OrderPayload;
   /** `kind: 'event'` only. */
   event?: InboxEvent;

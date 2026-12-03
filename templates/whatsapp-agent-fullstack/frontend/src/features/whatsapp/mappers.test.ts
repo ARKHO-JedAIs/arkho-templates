@@ -403,3 +403,38 @@ describe('template variables', () => {
     expect(templateSegments('Hola')).toEqual([{ kind: 'text', value: 'Hola' }]);
   });
 });
+
+describe('toChatMessage: buttonOptions', () => {
+  const base = {
+    date: '2026-10-01T10:00:00.000+00:00',
+    direction: 'outbound',
+    type: 'interactive',
+    message: '¿Seguimos? [Asistente] [Persona]',
+    message_id: 'wamid.9',
+  };
+  const options = [
+    { id: 'choose_assistant', title: 'Asistente' },
+    { id: 'choose_person', title: 'Persona' },
+  ];
+
+  it('accepts camelCase and snake_case', () => {
+    expect(toChatMessage({ ...base, buttonOptions: options })?.buttonOptions).toEqual(options);
+    expect(toChatMessage({ ...base, button_options: options })?.buttonOptions).toEqual(options);
+  });
+
+  it('keeps the titles apart and skips unusable options', () => {
+    const message = toChatMessage({
+      ...base,
+      button_options: [...options, { id: '', title: 'x' }, null, 'y'],
+    });
+    expect(message?.buttonOptions).toEqual(options);
+    expect(message?.text).toBe('¿Seguimos?');
+    expect(message?.buttons).toEqual(['Asistente', 'Persona']);
+  });
+
+  it('leaves older messages without options', () => {
+    expect(toChatMessage(base)?.buttonOptions).toBeUndefined();
+    const text = toChatMessage({ ...base, type: 'text', button_options: options });
+    expect(text?.buttonOptions).toBeUndefined();
+  });
+});

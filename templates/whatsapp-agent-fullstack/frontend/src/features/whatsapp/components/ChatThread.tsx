@@ -24,13 +24,14 @@ import {
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { isMediaKind, templateParts } from '../services/mappers';
-import type { ChatMessage, MessageStatus } from '../types';
+import type { ButtonOption, ChatMessage, MessageStatus } from '../types';
 import { formatMessage } from './formatMessage';
 import {
   ContactCards,
   FlowCard,
   LocationCard,
   MediaView,
+  MessageOptions,
   OrderCard,
   QuotedBlock,
   ReplyView,
@@ -57,6 +58,15 @@ interface ChatThreadProps {
   onLoadOlder?: () => void;
   /** A file URL failed (they expire): reload the messages to get fresh ones. */
   onMediaExpired?: () => void;
+  /**
+   * The buttons of our interactive messages become pressable (on behalf of the
+   * customer); without it they stay plain titles.
+   */
+  onPressOption?: (message: ChatMessage, option: ButtonOption) => void;
+  /** The option whose press is in flight; disables the other options of its message. */
+  pressing?: { messageId: string; optionId: string } | null;
+  /** The 24 hour window is open: with it closed the options cannot be pressed. */
+  windowOpen?: boolean;
 }
 
 const STATUS_LABEL: Record<MessageStatus, string> = {
@@ -131,6 +141,9 @@ export function ChatThread({
   loadingOlder,
   onLoadOlder,
   onMediaExpired,
+  onPressOption,
+  pressing = null,
+  windowOpen = true,
 }: ChatThreadProps) {
   const scroller = useRef<HTMLDivElement>(null);
   // What was on screen last render, to tell a new message (scroll to it) from
@@ -273,6 +286,17 @@ export function ChatThread({
                         onRetry={onRetry && message.kind === 'text' ? retry : undefined}
                         retrying={retrying.has(message.id)}
                         onMediaExpired={() => expire(message.id)}
+                        options={
+                          onPressOption
+                            ? {
+                                windowOpen,
+                                pressingId:
+                                  pressing?.messageId === message.id ? pressing.optionId : null,
+                                busy: pressing?.messageId === message.id,
+                                onPress: option => onPressOption(message, option),
+                              }
+                            : undefined
+                        }
                       />
                     )}
                   </Fragment>
@@ -308,6 +332,8 @@ function eventText(message: ChatMessage): string {
   if (event?.kind === 'choice_asked')
     return message.text || 'Se le preguntó al cliente si prefiere el asistente o una persona';
   if (event?.kind === 'choice_made') return message.text || 'El cliente eligió quién lo atiende';
+  if (event?.kind === 'button_pressed_web')
+    return message.text || `${event.by || 'Una persona'} pulsó un botón en nombre del cliente`;
   if (event?.kind === 'agent_handoff') return 'El Agente IA pasó la conversación a una persona';
   if (event?.kind === 'agent_failed')
     return 'El Agente IA no pudo responder: atiende tú esta conversación';
@@ -341,16 +367,27 @@ function Notice({ message }: { message: ChatMessage }) {
   );
 }
 
+/** What a bubble needs to make its buttons pressable. */
+interface OptionsProps {
+  windowOpen: boolean;
+  pressingId: string | null;
+  busy: boolean;
+  onPress: (option: ButtonOption) => void;
+}
+
 /** The body of a bubble, by message type. */
 function Content({
   message,
   text,
   onMediaExpired,
   footer,
+  options,
 }: {
   message: ChatMessage;
   text: string;
   onMediaExpired: () => boolean;
+  /** Makes the message's buttons pressable; absent, they are plain titles. */
+  options?: OptionsProps;
   /** An audio draws the message's time and status inside its player. */
   footer?: React.ReactNode;
 }) {
@@ -411,7 +448,9 @@ function Content({
     return (
       <div className='flex flex-col gap-2'>
         {plain}
-        {message.buttons?.length ? (
+        {message.buttonOptions?.length && options ? (
+          <MessageOptions options={message.buttonOptions} {...options} />
+        ) : message.buttons?.length ? (
           <ul className='flex flex-col gap-1 border-t border-border pt-2' aria-label='Botones'>
             {message.buttons.map(title => (
               <li
@@ -444,10 +483,11 @@ interface BubbleProps {
   onRetry?: (message: ChatMessage) => void;
   retrying: boolean;
   onMediaExpired: () => boolean;
+  options?: OptionsProps;
 }
 
 /** One message: white on the left for the contact, the brand's soft tint on the right for us. */
-function Bubble({ message, quoted, onRetry, retrying, onMediaExpired }: BubbleProps) {
+function Bubble({ message, quoted, onRetry, retrying, onMediaExpired, options }: BubbleProps) {
   const inbound = message.direction === 'in';
   const failed = !inbound && message.status === 'failed';
   // The backend has always stored the template's name; `templateLanguage`
@@ -537,6 +577,7 @@ function Bubble({ message, quoted, onRetry, retrying, onMediaExpired }: BubblePr
             text={text}
             onMediaExpired={onMediaExpired}
             footer={audioOnly ? footer : undefined}
+            options={options}
           />
         )}
         {audioOnly ? null : <div className='mt-1'>{footer}</div>}

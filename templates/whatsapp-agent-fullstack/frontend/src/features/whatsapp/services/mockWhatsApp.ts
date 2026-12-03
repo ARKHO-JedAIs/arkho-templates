@@ -1,8 +1,10 @@
 import type {
+  ButtonPressResult,
   ChatMessage,
   ControlMode,
   Conversation,
   MediaKind,
+  PressApplied,
   SendTemplateInput,
   TemplateRequest,
 } from '../types';
@@ -153,6 +155,10 @@ function everyType(): ChatMessage[] {
       kind: 'interactive',
       text: '¿Qué prefieres ver?',
       buttons: ['Catálogo', 'Hablar con una persona'],
+      buttonOptions: [
+        { id: 'catalog', title: 'Catálogo' },
+        { id: 'talk_person', title: 'Hablar con una persona' },
+      ],
       timestamp: at(89.1),
       status: 'read',
     },
@@ -403,6 +409,10 @@ const messages = new Map<string, ChatMessage[]>([
         kind: 'interactive',
         text: '¿Quieres seguir con el asistente o hablar con una persona?',
         buttons: ['Asistente', 'Persona'],
+        buttonOptions: [
+          { id: 'choose_assistant', title: 'Asistente' },
+          { id: 'choose_person', title: 'Persona' },
+        ],
         timestamp: minutesAgo(9),
         status: 'read',
       },
@@ -675,15 +685,24 @@ function matches(conversation: Conversation, search: string): boolean {
 /** A notice of the inbox itself, stored in the thread but not in the summary. */
 function notice(
   phone: string,
-  kind: 'human_takeover' | 'assistant_resumed' | 'conversation_taken' | 'conversation_released',
-  by: string
-) {
-  const text = {
-    human_takeover: `${by} tomó la conversación`,
-    assistant_resumed: 'El Agente IA retomó la conversación',
-    conversation_taken: `${by} tomó la conversación; el Agente IA sigue respondiendo`,
-    conversation_released: `${by} soltó la conversación`,
-  }[kind];
+  kind:
+    | 'human_takeover'
+    | 'assistant_resumed'
+    | 'conversation_taken'
+    | 'conversation_released'
+    | 'button_pressed_web',
+  by: string,
+  custom?: string
+): ChatMessage {
+  const text =
+    custom ??
+    {
+      human_takeover: `${by} tomó la conversación`,
+      assistant_resumed: 'El Agente IA retomó la conversación',
+      conversation_taken: `${by} tomó la conversación; el Agente IA sigue respondiendo`,
+      conversation_released: `${by} soltó la conversación`,
+      button_pressed_web: '',
+    }[kind];
   const message: ChatMessage = {
     id: nextId(),
     direction: 'out',
@@ -702,6 +721,7 @@ function notice(
     message: text,
     payload: { kind, by },
   });
+  return message;
 }
 
 const variablesOf = (text: string) => [
@@ -813,6 +833,11 @@ function simulateAgentReply(phone: string) {
     simulateStatuses(phone, reply);
   }, 1500);
 }
+
+/** The same 24 hour rule of the real API: pressing a button needs the customer's window open. */
+const windowIsOpen = (conversation: Conversation) =>
+  conversation.lastInboundAt !== null &&
+  Date.now() - new Date(conversation.lastInboundAt).getTime() < 24 * 60 * 60 * 1000;
 
 const delay = <T>(value: T) =>
   new Promise<T>(resolve => window.setTimeout(() => resolve(value), 150));
@@ -1034,5 +1059,80 @@ export const mockWhatsApp = {
       notice(phone, 'conversation_released', by);
     }
     return delay(conversation);
+  },
+
+  /**
+   * A button or list row pressed from the web, with the real effects: choosing
+   * the assistant moves the conversation to the agent, choosing a person keeps
+   * the person and acknowledges it, anything else is answered by the agent in
+   * assistant mode and only recorded in Persona mode.
+   */
+  pressButton: (phone: string, messageId: string, optionId: string) => {
+    const current = conversations.get(phone);
+    const target = messages.get(phone)?.find(item => item.id === messageId);
+    if (!current || !target) {
+      return Promise.reject(new Error(friendlyError(404, { error: { code: 'NOT_FOUND' } }, '')));
+    }
+    if (target.kind !== 'interactive' || !target.buttonOptions?.length) {
+      return Promise.reject(
+        new Error(friendlyError(409, { error: { code: 'NOT_INTERACTIVE' } }, ''))
+      );
+    }
+    const option = target.buttonOptions.find(item => item.id === optionId);
+    if (!option) {
+      return Promise.reject(
+        new Error(friendlyError(409, { error: { code: 'UNKNOWN_OPTION' } }, ''))
+      );
+    }
+    if (!windowIsOpen(current)) {
+      return Promise.reject(
+        new Error(friendlyError(409, { error: { code: 'WINDOW_CLOSED' } }, ''))
+      );
+    }
+    const by = demoUser();
+    let applied: PressApplied = 'recorded';
+    let reply: (() => void) | null = null;
+    let next: Conversation = current;
+    if (optionId === 'choose_assistant') {
+      applied = 'mode_changed';
+      next = { ...current, mode: 'assistant', takenByName: null, takenBy: null, takenAt: null };
+      reply = () => simulateAgentReply(phone);
+    } else if (optionId === 'choose_person') {
+      next = { ...current, mode: 'human', takenByName: current.takenByName ?? by };
+    } else if (current.mode === 'assistant') {
+      applied = 'agent_queued';
+      reply = () => simulateAgentReply(phone);
+    }
+    if (optionId === 'choose_assistant' || optionId === 'choose_person') {
+      next = { ...next, pendingChoice: false };
+    }
+    conversations.set(phone, next);
+    const recorded = notice(
+      phone,
+      'button_pressed_web',
+      by,
+      `${by} pulsó «${option.title}» en nombre del cliente`
+    );
+    if (optionId === 'choose_person') {
+      const ack: ChatMessage = {
+        id: nextId(),
+        direction: 'out',
+        kind: 'text',
+        text: 'Listo, una persona del equipo te atenderá en breve.',
+        timestamp: new Date().toISOString(),
+        status: 'sent',
+      };
+      append(phone, ack);
+      publishDemoEvent(phone, 'MESSAGE_SENT', messagePayload(phone, ack));
+      simulateStatuses(phone, ack);
+    } else {
+      publishDemoEvent('inbox', 'CONVERSATION_UPDATED', toPayload(next));
+    }
+    reply?.();
+    return delay({
+      notice: recorded,
+      conversation: conversations.get(phone) ?? next,
+      applied,
+    } satisfies ButtonPressResult);
   },
 };

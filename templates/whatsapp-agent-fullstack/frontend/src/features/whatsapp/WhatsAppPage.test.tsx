@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -12,6 +13,7 @@ vi.mock('@/lib/auth/session', () => ({
 
 const { TooltipProvider } = await import('@/components/ui/tooltip');
 const { WhatsAppPage } = await import('./WhatsAppPage');
+const { mockWhatsApp } = await import('./services/mockWhatsApp');
 
 const renderPage = () =>
   render(
@@ -89,6 +91,41 @@ describe('WhatsAppPage: taking a conversation with the agent on', { timeout: 20_
     fireEvent.click(screen.getByRole('button', { name: 'Persona' }));
     await waitFor(() => expect(screen.queryByText(/Tomada por/)).toBeNull());
     expect(screen.queryByRole('button', { name: 'Soltar' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Persona' })).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('WhatsAppPage: pressing the buttons of a message', { timeout: 20_000 }, () => {
+  const question = '¿Quieres seguir con el asistente o hablar con una persona?';
+  const pending = 'Esperando que el cliente elija entre el asistente y una persona.';
+
+  it('shows a toast and changes nothing when the press fails', async () => {
+    renderPage();
+    await openConversation('Paula Núñez');
+    expect(await screen.findByText(pending)).toBeTruthy();
+
+    const spy = vi
+      .spyOn(mockWhatsApp, 'pressButton')
+      .mockRejectedValueOnce(new Error('No se pudo pulsar la opción'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pulsar «Persona»' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('No se pudo pulsar la opción'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByText(pending)).toBeTruthy();
+    spy.mockRestore();
+    expect(screen.getByText(question)).toBeTruthy();
+  });
+
+  it('presses Persona straight away: notice appears and the pending banner goes', async () => {
+    renderPage();
+    await openConversation('Paula Núñez');
+    expect(await screen.findByText(pending)).toBeTruthy();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Pulsar «Persona»' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    expect(await screen.findByText(/pulsó «Persona» en nombre del cliente/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(pending)).toBeNull());
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Pulsación anotada'));
     expect(screen.getByRole('button', { name: 'Persona' })).toHaveAttribute('aria-pressed', 'true');
   });
 });

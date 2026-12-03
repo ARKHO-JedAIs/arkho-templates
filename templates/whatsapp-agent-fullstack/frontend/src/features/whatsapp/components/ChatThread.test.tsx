@@ -181,3 +181,75 @@ describe('ChatThread inbox notices', () => {
     expect(screen.getByText(/Aviso nuevo/)).toBeInTheDocument();
   });
 });
+
+describe('ChatThread: pressable options', () => {
+  const withOptions = message(20, {
+    type: 'interactive',
+    direction: 'outbound',
+    message: '¿Seguimos? [Asistente] [Persona]',
+    button_options: [
+      { id: 'choose_assistant', title: 'Asistente' },
+      { id: 'choose_person', title: 'Persona' },
+    ],
+  });
+  const plainOld = message(21, {
+    type: 'interactive',
+    direction: 'outbound',
+    message: '¿Qué prefieres? [Catálogo]',
+  });
+
+  it('makes each option a button that reports the press', () => {
+    const onPressOption = vi.fn();
+    render(<ChatThread messages={[withOptions]} onPressOption={onPressOption} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pulsar «Persona»' }));
+    expect(onPressOption).toHaveBeenCalledWith(withOptions, {
+      id: 'choose_person',
+      title: 'Persona',
+    });
+  });
+
+  it('keeps messages without options as plain titles', () => {
+    render(<ChatThread messages={[plainOld]} onPressOption={vi.fn()} />);
+    expect(screen.getByText('Catálogo')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Pulsar/ })).toBeNull();
+  });
+
+  it('disables the options and explains why when the 24 h window is closed', () => {
+    const onPressOption = vi.fn();
+    render(
+      <ChatThread messages={[withOptions]} onPressOption={onPressOption} windowOpen={false} />
+    );
+    const button = screen.getByRole('button', { name: 'Pulsar «Asistente»' });
+    expect(button).toBeDisabled();
+    expect(screen.getByText(/Requiere plantilla/)).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(onPressOption).not.toHaveBeenCalled();
+  });
+
+  it('shows the pressed option loading and disables the rest of its message', () => {
+    render(
+      <ChatThread
+        messages={[withOptions]}
+        onPressOption={vi.fn()}
+        pressing={{ messageId: withOptions.id, optionId: 'choose_person' }}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Pulsar «Persona»' })).toHaveAttribute(
+      'aria-busy',
+      'true'
+    );
+    expect(screen.getByRole('button', { name: 'Pulsar «Asistente»' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Pulsar «Persona»' })).toBeDisabled();
+  });
+
+  it('draws the notice of a press from the web with its text', () => {
+    const notice = message(22, {
+      direction: 'internal',
+      type: 'event',
+      message: 'ana@example.com pulsó «Persona» en nombre del cliente',
+      payload: { kind: 'button_pressed_web', by: 'ana@example.com' },
+    });
+    render(<ChatThread messages={[notice]} />);
+    expect(screen.getByText(/pulsó «Persona» en nombre del cliente/)).toBeInTheDocument();
+  });
+});
