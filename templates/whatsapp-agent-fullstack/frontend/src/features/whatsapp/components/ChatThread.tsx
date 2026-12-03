@@ -216,7 +216,7 @@ export function ChatThread({
       {header ? <header className='border-b border-border/60 px-4 py-3'>{header}</header> : null}
       <div
         ref={scroller}
-        className='chat-wallpaper min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5'
+        className='chat-wallpaper relative min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5'
         aria-live='polite'
         aria-busy={loading}
       >

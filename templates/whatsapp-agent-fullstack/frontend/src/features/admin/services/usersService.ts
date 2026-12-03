@@ -1,3 +1,4 @@
+import { fetchOrFail, friendlyError, type ApiErrorBody } from '@/lib/apiErrors';
 import { authHeaders, isMockAuth } from '@/lib/auth/session';
 import { parseJsonBody } from '@/lib/apiFetch';
 import type {
@@ -103,13 +104,13 @@ async function parseErrorMessage(response: Response, fallback: string): Promise<
   if (response.status === 401) {
     throw new UsersAuthError('Tu sesión expiró. Vuelve a iniciar sesión para continuar.');
   }
-  const body = await parseJsonBody<{ error?: { message?: string } }>(response);
-  throw new Error(body?.error?.message || `${fallback} (${response.status}).`);
+  const body = await parseJsonBody<ApiErrorBody>(response);
+  throw new Error(friendlyError(response.status, body, fallback));
 }
 
 export async function fetchUsers(): Promise<ManagedUser[]> {
   if (isMockAuth) return mockUsers.map(cloneUser);
-  const response = await fetch(BASE_URL, { method: 'GET', headers: await authHeaders() });
+  const response = await fetchOrFail(BASE_URL, { method: 'GET', headers: await authHeaders() });
   if (!response.ok) {
     await parseErrorMessage(response, 'No se pudieron cargar los usuarios');
   }
@@ -122,7 +123,7 @@ export async function fetchUsers(): Promise<ManagedUser[]> {
 
 export async function fetchAssignableRoles(): Promise<RoleOption[]> {
   if (isMockAuth) return mockRoles.map(role => ({ ...role }));
-  const response = await fetch(ROLES_URL, { method: 'GET', headers: await authHeaders() });
+  const response = await fetchOrFail(ROLES_URL, { method: 'GET', headers: await authHeaders() });
   if (!response.ok) {
     await parseErrorMessage(response, 'No se pudieron cargar los perfiles');
   }
@@ -145,7 +146,7 @@ export async function createUser(input: CreateUserInput): Promise<ManagedUser> {
     mockUsers.push(user);
     return cloneUser(user);
   }
-  const response = await fetch(BASE_URL, {
+  const response = await fetchOrFail(BASE_URL, {
     method: 'POST',
     headers: await authHeaders(),
     body: JSON.stringify(input),
@@ -170,7 +171,7 @@ export async function updateUser(username: string, input: UpdateUserInput): Prom
     }
     return;
   }
-  const response = await fetch(`${BASE_URL}/${encodeURIComponent(username)}`, {
+  const response = await fetchOrFail(`${BASE_URL}/${encodeURIComponent(username)}`, {
     method: 'PATCH',
     headers: await authHeaders(),
     body: JSON.stringify(input),
@@ -186,7 +187,7 @@ export async function updateUserStatus(username: string, enabled: boolean): Prom
     if (user) user.enabled = enabled;
     return;
   }
-  const response = await fetch(`${BASE_URL}/${encodeURIComponent(username)}/status`, {
+  const response = await fetchOrFail(`${BASE_URL}/${encodeURIComponent(username)}/status`, {
     method: 'PATCH',
     headers: await authHeaders(),
     body: JSON.stringify({ enabled }),
@@ -202,7 +203,7 @@ export async function resetUserPassword(username: string): Promise<string> {
     if (user) user.status = 'FORCE_CHANGE_PASSWORD';
     return 'Demo-1234-abcd';
   }
-  const response = await fetch(`${BASE_URL}/${encodeURIComponent(username)}/password`, {
+  const response = await fetchOrFail(`${BASE_URL}/${encodeURIComponent(username)}/password`, {
     method: 'POST',
     headers: await authHeaders(),
   });
@@ -222,7 +223,7 @@ export async function deleteUser(username: string): Promise<void> {
     if (index >= 0) mockUsers.splice(index, 1);
     return;
   }
-  const response = await fetch(`${BASE_URL}/${encodeURIComponent(username)}`, {
+  const response = await fetchOrFail(`${BASE_URL}/${encodeURIComponent(username)}`, {
     method: 'DELETE',
     headers: await authHeaders(),
   });

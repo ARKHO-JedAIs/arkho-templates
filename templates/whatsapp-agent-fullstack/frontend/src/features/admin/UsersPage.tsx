@@ -353,7 +353,9 @@ export function UsersPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete {deletingUser?.name || deletingUser?.email}?</AlertDialogTitle>
+            <AlertDialogTitle>
+              ¿Eliminar a {deletingUser?.name || deletingUser?.email}?
+            </AlertDialogTitle>
             <AlertDialogDescription>
               Esta acción no se puede deshacer. El usuario pierde el acceso de inmediato.
             </AlertDialogDescription>

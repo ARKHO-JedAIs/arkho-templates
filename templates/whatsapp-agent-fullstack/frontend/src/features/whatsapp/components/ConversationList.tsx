@@ -224,7 +224,8 @@ export function ConversationList({
           ))}
         </div>
       </div>
-      <div className='min-h-0 flex-1 overflow-y-auto'>{body}</div>
+      {/* `relative` keeps the screen-reader-only labels (absolute) inside this scroll box: without it they are placed against the page and stretch it with blank space. */}
+      <div className='relative min-h-0 flex-1 overflow-y-auto'>{body}</div>
     </div>
   );
 }
