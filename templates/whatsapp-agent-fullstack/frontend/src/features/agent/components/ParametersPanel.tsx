@@ -123,7 +123,7 @@ export function ParametersPanel({ instructions, parameters, onChange }: Paramete
     );
 
   return (
-    <div className='grid min-w-0 gap-5'>
+    <div className='grid min-w-0 content-start gap-5'>
       {renderGroup(
         'params-used',
         'En uso',

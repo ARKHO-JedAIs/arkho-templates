@@ -138,16 +138,16 @@ describe('SettingsPanel: when a person answers', () => {
     render(<SettingsPanel />);
     const none = await screen.findByRole('radio', { name: 'Sin límite' });
     expect((none as HTMLInputElement).checked).toBe(true);
-    const minutes = screen.getByLabelText(/minutos sin actividad/i) as HTMLInputElement;
+    const minutes = screen.getByLabelText(/minutos de silencio/i) as HTMLInputElement;
     expect(minutes.disabled).toBe(true);
-    expect(screen.getByText(/se le pregunta con botones si prefiere/i)).toBeTruthy();
+    expect(screen.getByText(/se le pregunta con botones si quiere seguir/i)).toBeTruthy();
   });
 
   it('saves the timeout and sends no limit as 0', async () => {
     render(<SettingsPanel />);
     await screen.findByRole('radio', { name: 'Sin límite' });
     fireEvent.click(limitRadio());
-    fireEvent.change(screen.getByLabelText(/minutos sin actividad/i), { target: { value: '30' } });
+    fireEvent.change(screen.getByLabelText(/minutos de silencio/i), { target: { value: '30' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(service.saveAgentSettings).toHaveBeenCalledTimes(1));
     expect(service.saveAgentSettings.mock.calls[0]?.[0].humanMode).toEqual({ timeoutMinutes: 30 });
@@ -172,7 +172,7 @@ describe('SettingsPanel: when a person answers', () => {
     render(<SettingsPanel />);
     await screen.findByRole('radio', { name: 'Sin límite' });
     fireEvent.click(limitRadio());
-    const minutes = screen.getByLabelText(/minutos sin actividad/i);
+    const minutes = screen.getByLabelText(/minutos de silencio/i);
     fireEvent.change(minutes, { target: { value: '3' } });
     expect(minutes.getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByRole('alert').textContent).toMatch(/entre 5 y 10080/);
@@ -194,7 +194,7 @@ describe('SettingsPanel: when a person answers', () => {
     render(<SettingsPanel />);
     await screen.findByRole('radio', { name: 'Sin límite' });
     expect((limitRadio() as HTMLInputElement).checked).toBe(true);
-    const minutes = screen.getByLabelText(/minutos sin actividad/i) as HTMLInputElement;
+    const minutes = screen.getByLabelText(/minutos de silencio/i) as HTMLInputElement;
     expect(minutes.value).toBe('120');
     expect(minutes.disabled).toBe(true);
     expect((screen.getByRole('radio', { name: 'Sin límite' }) as HTMLInputElement).disabled).toBe(

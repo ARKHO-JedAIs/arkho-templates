@@ -36,18 +36,18 @@ const params = () => JSON.parse(screen.getByTestId('parameters').textContent || 
 
 describe('InstructionsEditor', () => {
   it('suggests the parameters when typing {', () => {
-    render(<Harness initial={{ tolerancia: '15', horario: '08:00' }} />);
+    render(<Harness initial={{ plazo: '15', horario: '08:00' }} />);
     type(`${BASE}{`);
     const options = screen.getAllByRole('option').map(o => o.textContent);
-    expect(options.some(o => o?.includes('tolerancia') && o.includes('15'))).toBe(true);
+    expect(options.some(o => o?.includes('plazo') && o.includes('15'))).toBe(true);
     expect(options.some(o => o?.includes('horario'))).toBe(true);
   });
 
   it('inserts an existing parameter with its value without asking again', () => {
-    render(<Harness initial={{ tolerancia: '15' }} />);
-    type(`${BASE}{tol`);
+    render(<Harness initial={{ plazo: '15' }} />);
+    type(`${BASE}{pla`);
     fireEvent.keyDown(textarea(), { key: 'Enter' });
-    expect(screen.getByTestId('text').textContent).toBe(`${BASE}${v('tolerancia')}`);
+    expect(screen.getByTestId('text').textContent).toBe(`${BASE}${v('plazo')}`);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -81,13 +81,13 @@ describe('InstructionsEditor', () => {
   });
 
   it('does not ask again for a variable that already has a value', () => {
-    render(<Harness initial={{ tolerancia: '15' }} />);
-    type(`${BASE}${v('tolerancia')}`);
+    render(<Harness initial={{ plazo: '15' }} />);
+    type(`${BASE}${v('plazo')}`);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('Escape closes the suggestions', () => {
-    render(<Harness initial={{ tolerancia: '15' }} />);
+    render(<Harness initial={{ plazo: '15' }} />);
     type(`${BASE}{`);
     fireEvent.keyDown(textarea(), { key: 'Escape' });
     expect(screen.queryByRole('listbox')).toBeNull();
@@ -118,19 +118,19 @@ describe('ParametersPanel', () => {
   it('lists every parameter, in use or not, and deletes only unused ones', () => {
     render(
       <PanelHarness
-        instructions={`Plazo de ${v('tolerancia')} minutos; ${v('tolerancia')} en sucursales.`}
-        initial={{ tolerancia: '15', horario: '08:00' }}
+        instructions={`Plazo de ${v('plazo')} minutos; ${v('plazo')} en sucursales.`}
+        initial={{ plazo: '15', horario: '08:00' }}
       />
     );
     const used = within(screen.getByRole('region', { name: 'En uso' }));
     const unused = within(screen.getByRole('region', { name: 'Sin usar' }));
-    expect(used.getByText('tolerancia')).toBeTruthy();
+    expect(used.getByText('plazo')).toBeTruthy();
     expect(used.getByText('2 veces')).toBeTruthy();
     expect(unused.getByText('horario')).toBeTruthy();
-    expect(unused.queryByText('tolerancia')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Eliminar tolerancia' })).toBeNull();
+    expect(unused.queryByText('plazo')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Eliminar plazo' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Eliminar horario' }));
-    expect(params()).toEqual({ tolerancia: '15' });
+    expect(params()).toEqual({ plazo: '15' });
   });
 
   it('adds a new parameter with a valid name', () => {
@@ -146,7 +146,7 @@ describe('ParametersPanel', () => {
   });
 
   it('marks a used parameter without value', () => {
-    render(<PanelHarness instructions={`Tolerancia ${v('tolerancia')} min.`} initial={{}} />);
+    render(<PanelHarness instructions={`Tolerancia ${v('plazo')} min.`} initial={{}} />);
     expect(screen.getByText('Falta su valor.')).toBeTruthy();
   });
 });

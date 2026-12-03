@@ -99,9 +99,9 @@ describe('AgentConfigPage', () => {
     render(<AgentConfigPage />);
     const instructions = await screen.findByLabelText('Instrucciones del sistema');
     fireEvent.change(instructions, {
-      target: { value: `${config.instructions} Plazo de ${variableToken('tolerancia')} minutos.` },
+      target: { value: `${config.instructions} Plazo de ${variableToken('plazo')} minutos.` },
     });
-    expect(screen.getByText(/Falta el valor de \{\{tolerancia\}\}/)).toBeTruthy();
+    expect(screen.getByText(/Falta el valor de \{\{plazo\}\}/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Publicar' })).toHaveProperty('disabled', true);
   });
 

@@ -279,7 +279,9 @@ export function SettingsPanel() {
         <div>
           <h2 className='text-base font-semibold text-foreground'>Cuando atiende una persona</h2>
           <p className='text-xs text-muted-foreground'>
-            Cuánto tiempo puede quedar una conversación con una persona (modo Persona).
+            En el chat de WhatsApp de esta web hay un botón <strong>Persona</strong>: al pulsarlo,
+            el Agente IA deja de responder y eres tú quien le escribe al cliente. Aquí eliges qué
+            pasa si esa conversación se queda quieta mucho rato y el cliente vuelve a escribir.
           </p>
         </div>
         <div
@@ -288,10 +290,16 @@ export function SettingsPanel() {
           className='flex flex-col gap-2'
         >
           {[
-            { id: 'none', label: 'Sin límite', on: !limited },
+            {
+              id: 'none',
+              label: 'Sin límite',
+              hint: 'Se queda con la persona hasta que tú vuelvas a pasarla al Agente IA con el botón «Agente IA» del chat.',
+              on: !limited,
+            },
             {
               id: 'timeout',
               label: 'Preguntar al cliente tras un tiempo sin actividad',
+              hint: 'Si pasa el tiempo que eliges abajo sin mensajes y el cliente vuelve a escribir, WhatsApp le muestra dos botones: «Asistente virtual» y «Una persona». Si elige el asistente, le responde el Agente IA. Si elige una persona, sigues tú.',
               on: limited,
             },
           ].map(option => (
@@ -309,15 +317,18 @@ export function SettingsPanel() {
                 onChange={() => setLimited(option.id === 'timeout')}
                 className='mt-1'
               />
-              <Label htmlFor={`agent-human-${option.id}`} className='cursor-pointer'>
-                {option.label}
-              </Label>
+              <div className='flex flex-col gap-0.5'>
+                <Label htmlFor={`agent-human-${option.id}`} className='cursor-pointer'>
+                  {option.label}
+                </Label>
+                <p className='text-xs text-muted-foreground'>{option.hint}</p>
+              </div>
             </div>
           ))}
         </div>
         <div className='flex flex-col gap-1.5'>
           <Label htmlFor='agent-human-minutes'>
-            Minutos sin actividad para preguntar al cliente
+            Minutos de silencio antes de preguntarle al cliente
           </Label>
           <div className='flex items-center gap-3'>
             <Input
@@ -347,8 +358,10 @@ export function SettingsPanel() {
               : null}
           </FieldError>
           <p id='agent-human-hint' className='text-xs text-muted-foreground'>
-            Si el cliente escribe después de ese tiempo y la conversación quedó con una persona, se
-            le pregunta con botones si prefiere seguir con el asistente o con una persona.
+            Ejemplo: con 60, si nadie escribe en la conversación durante 1 hora y el cliente vuelve
+            a escribir, se le pregunta con botones si quiere seguir con el asistente o con una
+            persona. Solo se pregunta si la conversación se quedó con una persona. No hay ningún
+            reloj corriendo: se revisa cuando llega su mensaje.
           </p>
         </div>
       </section>

@@ -69,8 +69,8 @@ const VIEWS = [
 
 const PARAMETERS_HELP = (
   <>
-    Un parámetro es un dato que cambia de vez en cuando (minutos de tolerancia, horarios). Insértalo
-    con el botón <strong>Parámetro</strong> o, en la vista de texto con símbolos, escribiendo{' '}
+    Un parámetro es un dato que cambia de vez en cuando (plazos en minutos, horarios). Insértalo con
+    el botón <strong>Parámetro</strong> o, en la vista de texto con símbolos, escribiendo{' '}
     <code>{'{'}</code> y eligiéndolo. Se ve como{' '}
     <span className='instructions-variable'>{variableToken('nombre')}</span> y el agente lo
     reemplaza por su valor de la pestaña Parámetros.
@@ -286,6 +286,8 @@ export function InstructionsField({
               value={value}
               onChange={onChange}
               handleRef={rich}
+              parameters={parameters}
+              onParametersChange={onParametersChange}
               onSelectionChange={refreshToolbar}
             />
           ) : (

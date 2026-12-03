@@ -1,15 +1,4 @@
-import {
-  useEffect,
-  useImperativeHandle,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type Ref,
-} from 'react';
-import { Braces, Plus } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import {
@@ -19,6 +8,14 @@ import {
   isParameterName,
   variableToken,
 } from '../types';
+import {
+  CLOSED_VARIABLE,
+  OPEN_VARIABLE,
+  VariableSuggestions,
+  VariableValueDialog,
+  suggestionOptions,
+  type VariableOption,
+} from './VariableAssist';
 import { SHORTCUTS, applyFormat, type Format } from '../markdownFormat';
 
 /** What the toolbar can do in the Markdown view. */
@@ -38,12 +35,6 @@ interface InstructionsEditorProps {
   bare?: boolean;
 }
 
-/** `{` or two braces plus the name typed so far, right before the caret. */
-const OPEN_VARIABLE = /\{\{?([A-Za-z0-9_]*)$/;
-/** A variable with its two closing braces just closed, right before the caret. */
-const CLOSED_VARIABLE = /\{\{\s*([A-Za-z][A-Za-z0-9_]{0,99})\s*\}\}$/;
-const MAX_SUGGESTIONS = 8;
-
 interface Suggest {
   /** Where the `{` starts: the selected name replaces from here to the caret. */
   start: number;
@@ -59,7 +50,7 @@ interface Fill {
   beforeCaret: number;
 }
 
-type Option = { kind: 'existing'; name: string } | { kind: 'new'; name: string };
+type Option = VariableOption;
 
 const MIRRORED = [
   'boxSizing',
@@ -119,7 +110,6 @@ export function InstructionsEditor({
   bare = false,
 }: InstructionsEditorProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const valueRef = useRef<HTMLInputElement>(null);
   const [suggest, setSuggest] = useState<Suggest | null>(null);
   const [fill, setFill] = useState<Fill | null>(null);
   const [anchor, setAnchor] = useState({ top: 0, left: 0 });
@@ -128,23 +118,10 @@ export function InstructionsEditor({
   const names = useMemo(() => allParameterNames(value, parameters), [value, parameters]);
   const catalogFull = Object.keys(parameters).length >= MAX_PARAMETERS;
 
-  const options = useMemo<Option[]>(() => {
-    if (!suggest) return [];
-    const query = suggest.query.toLowerCase();
-    const found: Option[] = names
-      .filter(name => name.toLowerCase().includes(query))
-      .sort(
-        (a, b) =>
-          Number(!a.toLowerCase().startsWith(query)) - Number(!b.toLowerCase().startsWith(query))
-      )
-      .slice(0, MAX_SUGGESTIONS)
-      .map(name => ({ kind: 'existing', name }));
-    const exact = names.some(name => name.toLowerCase() === query);
-    if (suggest.query && isParameterName(suggest.query) && !exact && !catalogFull) {
-      found.push({ kind: 'new', name: suggest.query });
-    }
-    return found;
-  }, [suggest, names, catalogFull]);
+  const options = useMemo<Option[]>(
+    () => (suggest ? suggestionOptions(names, suggest.query, catalogFull) : []),
+    [suggest, names, catalogFull]
+  );
 
   // Put the caret back after React re-renders the new text.
   useLayoutEffect(() => {
@@ -153,10 +130,6 @@ export function InstructionsEditor({
     textareaRef.current.setSelectionRange(pendingCaret, pendingCaret);
     setPendingCaret(null);
   }, [pendingCaret, value]);
-
-  useEffect(() => {
-    if (fill) valueRef.current?.focus();
-  }, [fill]);
 
   const placeAt = (position: number) => {
     if (textareaRef.current) setAnchor(caretPosition(textareaRef.current, position));
@@ -302,99 +275,28 @@ export function InstructionsEditor({
       />
 
       {suggest && (
-        <div
+        <VariableSuggestions
           id={`${id}-suggestions`}
-          role='listbox'
-          aria-label='Parámetros'
-          className='absolute z-20 w-72 overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg'
-          style={{ top: anchor.top + 4, left: anchor.left }}
-        >
-          <p className='border-b border-border px-3 py-2 text-xs text-muted-foreground'>
-            {options.length > 0
-              ? 'Parámetros · ↑↓ para elegir, Enter para insertar'
-              : catalogFull
-                ? `Ya hay ${MAX_PARAMETERS} parámetros, el máximo.`
-                : 'Escribe el nombre del parámetro (letras, números y _).'}
-          </p>
-          {options.map((option, index) => (
-            <button
-              key={`${option.kind}-${option.name}`}
-              type='button'
-              role='option'
-              aria-selected={index === suggest.active}
-              // mousedown, not click: the textarea must not lose the caret first.
-              onMouseDown={event => {
-                event.preventDefault();
-                choose(option);
-              }}
-              onMouseEnter={() => setSuggest({ ...suggest, active: index })}
-              className={cn(
-                'flex w-full items-center gap-2 px-3 py-2 text-left text-sm',
-                index === suggest.active && 'bg-accent text-accent-foreground'
-              )}
-            >
-              {option.kind === 'new' ? (
-                <>
-                  <Plus className='h-3.5 w-3.5 shrink-0 text-primary' aria-hidden />
-                  <span>
-                    Crear <code className='font-mono'>{variableToken(option.name)}</code>
-                  </span>
-                </>
-              ) : (
-                <>
-                  <Braces className='h-3.5 w-3.5 shrink-0 text-muted-foreground' aria-hidden />
-                  <code className='font-mono'>{option.name}</code>
-                  <span className='ml-auto truncate text-xs text-muted-foreground'>
-                    {parameters[option.name]?.trim() || 'sin valor'}
-                  </span>
-                </>
-              )}
-            </button>
-          ))}
-        </div>
+          options={options}
+          active={suggest.active}
+          parameters={parameters}
+          catalogFull={catalogFull}
+          anchor={anchor}
+          onChoose={choose}
+          onHover={index => setSuggest({ ...suggest, active: index })}
+        />
       )}
 
       {fill && (
-        <div
-          role='dialog'
-          aria-label={`Valor de ${fill.name}`}
-          className='absolute z-20 flex w-72 flex-col gap-2 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-lg'
-          style={{ top: anchor.top + 4, left: anchor.left }}
-        >
-          <p className='text-sm font-medium'>
-            Valor de <code className='font-mono'>{variableToken(fill.name)}</code>
-          </p>
-          <Input
-            ref={valueRef}
-            value={fill.value}
-            maxLength={LIMITS.parameter}
-            placeholder='Por ejemplo: 15'
-            onChange={event => setFill({ ...fill, value: event.target.value })}
-            onKeyDown={event => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                accept();
-              } else if (event.key === 'Escape') {
-                event.preventDefault();
-                close();
-              }
-            }}
-          />
-          <p className='text-xs text-muted-foreground'>
-            El agente lo reemplaza por este valor. Omitir lo deja para completarlo en Parámetros.
-          </p>
-          <div className='flex justify-end gap-1.5'>
-            <Button type='button' variant='ghost' size='sm' onClick={cancel}>
-              Cancelar
-            </Button>
-            <Button type='button' variant='outline' size='sm' onClick={close}>
-              Omitir
-            </Button>
-            <Button type='button' size='sm' onClick={accept} disabled={!fill.value.trim()}>
-              Aceptar
-            </Button>
-          </div>
-        </div>
+        <VariableValueDialog
+          name={fill.name}
+          value={fill.value}
+          anchor={anchor}
+          onValueChange={value => setFill({ ...fill, value })}
+          onAccept={accept}
+          onOmit={close}
+          onCancel={cancel}
+        />
       )}
     </div>
   );

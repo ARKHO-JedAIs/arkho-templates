@@ -366,7 +366,7 @@ export function AgentConfigPage() {
                 </li>
                 <li>
                   <span className='text-foreground'>Qué significan los datos:</span> estados,
-                  atrasos, términos del negocio.
+                  plazos, términos del negocio.
                 </li>
                 <li>
                   <span className='text-foreground'>Cómo responder:</span> nivel de detalle, formato
@@ -426,7 +426,7 @@ export function AgentConfigPage() {
             <section className='flex flex-col gap-2 rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground'>
               <h2 className='font-semibold text-foreground'>Cómo funcionan</h2>
               <p>
-                Son datos del negocio que cambian de vez en cuando: minutos de tolerancia, horarios,
+                Son datos del negocio que cambian de vez en cuando: plazos en minutos, horarios,
                 nombres. El agente reemplaza cada{' '}
                 <span className='instructions-variable'>{variableToken('nombre')}</span> de las
                 instrucciones por su valor en cada respuesta.
