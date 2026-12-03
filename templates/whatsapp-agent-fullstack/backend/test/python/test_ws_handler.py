@@ -89,6 +89,7 @@ class WsHandlerTest(unittest.TestCase):
             mock.patch.object(realtime, "publish"),
             mock.patch.object(store, "save_message", side_effect=save_message),
             mock.patch.object(store, "touch_conversation", side_effect=lambda *a, **k: self.conversation),
+            mock.patch.object(store, "get_conversation", side_effect=lambda phone: self.conversation),
             mock.patch.object(realtime, "announce_message"),
             mock.patch.object(messaging, "mark_as_read"),
             mock.patch.object(messaging, "send_text", return_value="wamid.reply"),

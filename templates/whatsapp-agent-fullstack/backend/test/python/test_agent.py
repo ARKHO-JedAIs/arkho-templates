@@ -186,7 +186,7 @@ class AgentHelpersTest(unittest.TestCase):
 
     def test_the_web_never_sees_the_agent_counters(self):
         view = store.conversation_view({"phone": PHONE, "agent_turns": 3, "agent_blocked_count": 1, "mode": "assistant"})
-        self.assertEqual(view, {"phone": PHONE, "mode": "assistant", "unreadCount": 0})
+        self.assertEqual(view, {"phone": PHONE, "mode": "assistant", "unreadCount": 0, "takenBy": None, "takenAt": None, "pendingChoice": False})
 
 
 class WsHandlerRoutingTest(unittest.TestCase):

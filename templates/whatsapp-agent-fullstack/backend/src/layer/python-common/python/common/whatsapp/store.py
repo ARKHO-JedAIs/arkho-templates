@@ -4,7 +4,12 @@ Conversations: one item per contact, keyed by ``phone`` (E.164 digits, no
 "+"). It carries the inbox summary (last message, when the contact last wrote,
 ``unread_count``), ``search_key`` (the folded name and the phone, for the
 inbox search) and who answers it: ``mode`` is ``assistant`` (automatic
-replies) unless a person took it over from the web (``human``).
+replies) unless a person took it over from the web (``human``). In
+``assistant`` mode a team member can also hold the conversation
+(``held_by`` / ``held_at``) to talk to the agent from the web without switching
+it to a person; ``pending_choice`` marks that the customer was asked whether to
+continue with the assistant or a person (``pending_message`` is the message
+that triggered the question, answered once they choose the assistant).
 
 Messages: the exchange itself, keyed by ``phone`` + ``date`` (ISO-8601 UTC with
 milliseconds, so two messages in the same second do not overwrite each other).
@@ -35,6 +40,10 @@ HUMAN_MODE = "human"
 EVENT_TYPE = "event"
 HUMAN_TAKEOVER = "human_takeover"
 ASSISTANT_RESUMED = "assistant_resumed"
+CONVERSATION_TAKEN = "conversation_taken"
+CONVERSATION_RELEASED = "conversation_released"
+CHOICE_ASKED = "choice_asked"
+CHOICE_PERSON = "choice_person"
 
 SEARCH_RESULTS_LIMIT = 50
 SEARCH_MIN_LENGTH = 2
@@ -148,6 +157,10 @@ INTERNAL_KEYS = (
     "agent_rate_notice_hour",
     "agent_blocked_since",
     "agent_blocked_count",
+    "held_by",
+    "held_at",
+    "pending_choice",
+    "pending_message",
 )
 
 
@@ -156,6 +169,9 @@ def conversation_view(item: dict | None) -> dict:
     if not item:
         return {}
     view = {key: value for key, value in item.items() if key not in INTERNAL_KEYS}
+    view["takenBy"] = item.get("held_by") or None
+    view["takenAt"] = item.get("held_at") or None
+    view["pendingChoice"] = item.get("pending_choice") is True
     try:
         view["unreadCount"] = max(int(item.get("unread_count") or 0), 0)
     except (TypeError, ValueError):
@@ -382,12 +398,16 @@ def touch_conversation(message: dict, name: str = "", opens_window: bool = True,
 
 
 def set_mode(phone: str, mode: str, taken_by: str = "", taken_by_name: str = "") -> dict:
-    """Hands the conversation to a person (``human``) or back to the assistant."""
+    """Hands the conversation to a person (``human``) or back to the assistant.
+
+    Either way the assistant-side hold and a pending customer choice end.
+    """
     table = _require(conversations_table, "WHATSAPP_CONVERSATIONS_TABLE_NAME")
     if mode == HUMAN_MODE:
         response = table.update_item(
             Key={"phone": phone},
-            UpdateExpression="SET #mode = :mode, taken_by = :by, taken_by_name = :name, taken_at = :at",
+            UpdateExpression="SET #mode = :mode, taken_by = :by, taken_by_name = :name, taken_at = :at "
+            "REMOVE held_by, held_at, pending_choice, pending_message",
             ExpressionAttributeNames={"#mode": "mode"},
             ExpressionAttributeValues={
                 ":mode": HUMAN_MODE,
@@ -400,12 +420,86 @@ def set_mode(phone: str, mode: str, taken_by: str = "", taken_by_name: str = "")
     else:
         response = table.update_item(
             Key={"phone": phone},
-            UpdateExpression="SET #mode = :mode REMOVE taken_by, taken_by_name, taken_at",
+            UpdateExpression="SET #mode = :mode REMOVE taken_by, taken_by_name, taken_at, held_by, held_at, pending_choice, pending_message",
             ExpressionAttributeNames={"#mode": "mode"},
             ExpressionAttributeValues={":mode": ASSISTANT_MODE},
             ReturnValues="ALL_NEW",
         )
     return response.get("Attributes", {})
+
+
+def hold(phone: str, by: str) -> dict:
+    """A team member holds the conversation while the assistant keeps answering."""
+    table = _require(conversations_table, "WHATSAPP_CONVERSATIONS_TABLE_NAME")
+    return table.update_item(
+        Key={"phone": phone},
+        UpdateExpression="SET held_by = :by, held_at = :at",
+        ExpressionAttributeValues={":by": by, ":at": now_iso()},
+        ReturnValues="ALL_NEW",
+    ).get("Attributes", {})
+
+
+def release(phone: str) -> dict:
+    table = _require(conversations_table, "WHATSAPP_CONVERSATIONS_TABLE_NAME")
+    return table.update_item(
+        Key={"phone": phone},
+        UpdateExpression="REMOVE held_by, held_at",
+        ReturnValues="ALL_NEW",
+    ).get("Attributes", {})
+
+
+def claim_pending_choice(phone: str, pending_message: dict) -> dict | None:
+    """Marks that the customer was asked who to continue with; None when a question is already pending.
+
+    Atomic, so two messages arriving together ask once.
+    """
+    table = _require(conversations_table, "WHATSAPP_CONVERSATIONS_TABLE_NAME")
+    try:
+        return table.update_item(
+            Key={"phone": phone},
+            UpdateExpression="SET pending_choice = :yes, pending_message = :message",
+            ConditionExpression="attribute_not_exists(pending_choice)",
+            ExpressionAttributeValues={":yes": True, ":message": to_dynamo(pending_message)},
+            ReturnValues="ALL_NEW",
+        ).get("Attributes", {})
+    except ClientError as error:
+        if (getattr(error, "response", None) or {}).get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            return None
+        raise
+
+
+def resolve_pending_choice(phone: str, assistant: bool) -> dict | None:
+    """Ends a pending question: the assistant takes the conversation back or the person stays.
+
+    Returns the message that triggered the question, or None when nothing was
+    pending (so a stale or forged answer changes nothing). Atomic.
+    """
+    table = _require(conversations_table, "WHATSAPP_CONVERSATIONS_TABLE_NAME")
+    names = {"#mode": "mode"}
+    if assistant:
+        expression = (
+            "SET #mode = :assistant REMOVE taken_by, taken_by_name, taken_at, held_by, held_at, "
+            "pending_choice, pending_message"
+        )
+        values = {":assistant": ASSISTANT_MODE, ":yes": True}
+    else:
+        expression = "REMOVE pending_choice, pending_message"
+        values = {":yes": True}
+        names = {}
+    try:
+        old = table.update_item(
+            Key={"phone": phone},
+            UpdateExpression=expression,
+            ConditionExpression="pending_choice = :yes",
+            ExpressionAttributeValues=values,
+            **({"ExpressionAttributeNames": names} if names else {}),
+            ReturnValues="ALL_OLD",
+        ).get("Attributes", {})
+    except ClientError as error:
+        if (getattr(error, "response", None) or {}).get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            return None
+        raise
+    return old.get("pending_message") or {}
 
 
 def is_answered_by_person(conversation: dict) -> bool:

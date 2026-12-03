@@ -2,7 +2,9 @@
 
 One SQS FIFO job per customer message (``{phone, message_id, text, user_name,
 session_id, actor_id, origination_phone_number_id}``), one at a time per
-customer. For each job:
+customer. A job with ``source: team`` is a message a person of the team wrote
+from the web while holding the conversation; the agent gets it flagged as such
+and answers the customer. For each job:
 
 1. skips it when a person took the conversation or WhatsApp's 24 hour window
    closed (only a template could reach the customer then),
@@ -73,6 +75,8 @@ QUALIFIER = "DEFAULT"
 # conversation goes on.
 AGENT_IMAGE_TAG = os.environ.get("AGENT_IMAGE_TAG", "")
 CHANNEL = "whatsapp"
+# ``source`` of a job a team member queued from the web (POST /whatsapp/agent-message).
+TEAM_SOURCE = "team"
 # blocked_category of an agent switched off in its prompt parameter.
 AGENT_DISABLED = "agent_disabled"
 # Only abuse counts towards handing the customer to a person: an empty or
@@ -187,6 +191,8 @@ def invoke_agent(job: dict) -> dict:
     }
     if isinstance(job.get("attachment"), dict):
         body["attachment"] = job["attachment"]
+    if job.get("source") == TEAM_SOURCE:
+        body["source"] = TEAM_SOURCE
     activity = recent_activity_for(job)
     if activity:
         body["recent_activity"] = activity

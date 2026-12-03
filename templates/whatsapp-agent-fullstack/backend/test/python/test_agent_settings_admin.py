@@ -82,6 +82,28 @@ class SettingsAdminTest(unittest.TestCase):
         self.assertEqual(saved["memory"]["mode"], "each_message")
         self.assertEqual(saved["rateLimit"]["perHour"], self.stored["rateLimit"]["perHour"])
 
+    def test_reads_the_persona_timeout_with_no_limit_by_default(self):
+        _, data = call(self.module, "GET")
+        self.assertEqual(data["humanMode"], {"timeoutMinutes": 0})
+
+    def test_changes_the_persona_timeout_and_keeps_the_other_settings(self):
+        status, data = call(self.module, "PUT", {"humanMode": {"timeoutMinutes": 120}})
+        self.assertEqual(status, 200)
+        self.assertEqual(data["humanMode"], {"timeoutMinutes": 120})
+        saved = self.write.call_args.args[0]
+        self.assertEqual(saved["humanMode"], {"timeoutMinutes": 120})
+        self.assertEqual(saved["memory"], self.stored["memory"])
+        status, data = call(self.module, "PUT", {"humanMode": {"timeoutMinutes": 0}})
+        self.assertEqual(data["humanMode"], {"timeoutMinutes": 0})
+
+    def test_refuses_an_invalid_persona_timeout(self):
+        for bad in (1, 4, 10081, -5, "60", 2.5, True, None):
+            status, _ = call(self.module, "PUT", {"humanMode": {"timeoutMinutes": bad}})
+            self.assertEqual(status, 422, bad)
+        status, _ = call(self.module, "PUT", {"humanMode": "soon"})
+        self.assertEqual(status, 422)
+        self.write.assert_not_called()
+
     def test_changing_needs_the_agent_settings_permission(self):
         status, _ = call(self.module, "PUT", {"memory": {"minutes": 10}}, groups="admin")
         self.assertEqual(status, 403)

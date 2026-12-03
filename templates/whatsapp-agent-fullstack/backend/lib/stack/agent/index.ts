@@ -194,9 +194,10 @@ export class AgentFactory extends Construct {
               enabled: agent.rateLimitPerHour !== null,
               perHour: agent.rateLimitPerHour ?? DEFAULT_AGENT_RATE_LIMIT_PER_HOUR,
             },
+            humanMode: { timeoutMinutes: agent.humanModeTimeoutMinutes },
           }),
           dataType: ssm.ParameterDataType.TEXT,
-          description: 'AI agent: memory window and answer limit, edited from the web',
+          description: 'AI agent: memory window, answer limit and Persona idle timeout, edited from the web',
         },
         ...(agent.voiceProvider === 'polly'
           ? [
@@ -378,8 +379,29 @@ export class AgentFactory extends Construct {
     wsHandler.addEnvironment('AGENT_PROMPT_PARAMETER_NAME', promptParameterName);
     wsHandler.addEnvironment('AGENT_SETTINGS_PARAMETER_NAME', settingsParameterName);
     wsHandler.addEnvironment('AGENT_RATE_LIMIT_PER_HOUR', String(agent.rateLimitPerHour ?? 0));
+    wsHandler.addEnvironment('HUMAN_MODE_TIMEOUT_MINUTES', String(agent.humanModeTimeoutMinutes));
     this.jobsQueue.grantSendMessages(wsHandler);
     this.promptParameter.grantRead(wsHandler, PROMPT_KEY, SETTINGS_KEY);
+
+    // POST /whatsapp/agent-message: a team member writes to the agent from the web. It sends the
+    // text like send-message and queues the turn on the same FIFO queue, so it needs the same
+    // reads as ws-handler (switch and settings) and nothing more.
+    const agentMessage = whatsappFactory.addFunction(
+      {
+        name: 'agent-message',
+        description: 'Sends a team message to the customer and queues it for the AI agent',
+        routes: [{ path: '/whatsapp/agent-message', method: 'POST' }],
+        tables: 'write',
+        sends: true,
+      },
+      {
+        AGENT_JOBS_QUEUE_URL: this.jobsQueue.queueUrl,
+        AGENT_PROMPT_PARAMETER_NAME: promptParameterName,
+        AGENT_SETTINGS_PARAMETER_NAME: settingsParameterName,
+      }
+    );
+    this.jobsQueue.grantSendMessages(agentMessage.function);
+    this.promptParameter.grantRead(agentMessage.function, PROMPT_KEY, SETTINGS_KEY);
 
     if (configApi) {
       new AgentConfigApi(this, 'ConfigApi', {
@@ -390,6 +412,7 @@ export class AgentFactory extends Construct {
         settingsKey: SETTINGS_KEY,
         longTermMemoryMode: agent.memoryMode,
         rateLimitPerHour: agent.rateLimitPerHour,
+        humanModeTimeoutMinutes: agent.humanModeTimeoutMinutes,
         defaultModel: { id: agent.modelId, temperature: MODEL_TEMPERATURE, maxTokens: MODEL_MAX_TOKENS },
       });
     }

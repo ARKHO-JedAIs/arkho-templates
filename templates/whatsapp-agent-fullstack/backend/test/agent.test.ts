@@ -220,6 +220,64 @@ describe('AgentFactory', () => {
     });
   });
 
+  describe('Persona idle timeout and team messages', () => {
+    it('seeds the Persona timeout in the settings parameter and hands the default to its readers', () => {
+      const template = variant('human-timeout', { humanModeTimeoutMinutes: 120 });
+      const parameter = Object.values(
+        template.findResources('AWS::SSM::Parameter', { Properties: { Name: `/${PREFIX}-agent-settings` } })
+      )[0] as any;
+      expect(JSON.parse(parameter.Properties.Value).humanMode).toEqual({ timeoutMinutes: 120 });
+      for (const name of ['whatsapp-ws-handler', 'agent-settings-admin']) {
+        template.hasResourceProperties('AWS::Lambda::Function', {
+          FunctionName: `${PREFIX}-${name}`,
+          Environment: { Variables: Match.objectLike({ HUMAN_MODE_TIMEOUT_MINUTES: '120' }) },
+        });
+      }
+      const defaults = JSON.parse(
+        (Object.values(agentcore().findResources('AWS::SSM::Parameter', { Properties: { Name: `/${PREFIX}-agent-settings` } }))[0] as any)
+          .Properties.Value
+      );
+      expect(defaults.humanMode).toEqual({ timeoutMinutes: 0 });
+    });
+
+    it('exposes POST /whatsapp/agent-message behind the authorizer with the queue and nothing more', () => {
+      const template = agentcore();
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: `${PREFIX}-whatsapp-agent-message`,
+        Environment: {
+          Variables: Match.objectLike({
+            AGENT_JOBS_QUEUE_URL: Match.anyValue(),
+            AGENT_PROMPT_PARAMETER_NAME: Match.anyValue(),
+            AGENT_SETTINGS_PARAMETER_NAME: Match.anyValue(),
+            WHATSAPP_CONVERSATIONS_TABLE_NAME: Match.anyValue(),
+          }),
+        },
+      });
+      template.hasResourceProperties('AWS::ApiGateway::Resource', { PathPart: 'agent-message' });
+      template.hasResourceProperties('AWS::ApiGateway::Method', {
+        HttpMethod: 'POST',
+        AuthorizationType: 'CUSTOM',
+        Integration: Match.objectLike({ Uri: Match.anyValue() }),
+        ResourceId: Match.anyValue(),
+      });
+      const actions = actionsOf(statementsOf(template, 'WhatsAppFactoryagentmessage'));
+      expect(actions).toContain('sqs:SendMessage');
+      expect(actions).toContain('social-messaging:SendWhatsAppMessage');
+      expect(actions).toContain('ssm:GetParameter');
+      expect(actions).not.toContain('bedrock-agentcore:InvokeAgentRuntime');
+      expect(actions.filter((action) => action.startsWith('s3:'))).toEqual([]);
+      expect(actions.filter((action) => action.startsWith('sqs:') && action !== 'sqs:SendMessage' && !action.startsWith('sqs:GetQueue'))).toEqual([]);
+    });
+
+    it('does not deploy agent-message without the agent', () => {
+      getTemplate().resourcePropertiesCountIs(
+        'AWS::Lambda::Function',
+        { FunctionName: `${PREFIX}-whatsapp-agent-message` },
+        0
+      );
+    });
+  });
+
   describe('VOICE_PROVIDER', () => {
     const voiceOn = () => variant('voice-polly', { voiceProvider: 'polly' });
 

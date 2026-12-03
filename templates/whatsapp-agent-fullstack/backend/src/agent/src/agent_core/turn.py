@@ -1,6 +1,6 @@
 """One conversation turn: the invocation contract shared by both entrypoints.
 
-Payload: ``{"prompt", "actor_id", "session_id", "channel", "user_name", "phone"?, "stream"?, "memory"?, "recent_activity"?, "attachment"?}``.
+Payload: ``{"prompt", "actor_id", "session_id", "channel", "user_name", "phone"?, "stream"?, "memory"?, "recent_activity"?, "attachment"?, "source"?}``.
 Response: ``{"status", "response", "handoff", "blocked_category", "usage"}`` plus, only
 when the agent offered them (AGENT_INTERACTIVE_REPLIES), ``buttons``, ``list`` and ``location``,
 ``status`` being ``ok``, ``blocked`` or ``error``. A turn never raises and never
@@ -25,11 +25,13 @@ from .memory import build_session_manager, forget_events_since, turn_start
 from .prompt import (
     CHANNELS,
     FORMAT_RULES,
+    TEAM_SOURCE,
     WHATSAPP,
     attachment_block,
     build_system_prompt,
     fixed_rules,
     recent_activity_block,
+    team_message_block,
     wrap_untrusted,
 )
 from .safety import (
@@ -81,6 +83,8 @@ class TurnRequest:
     attachment_kind: str = ""
     attachment_status: str = ""
     attachment_text: str = ""
+    # "team": the prompt is a message a person of the team wrote from the web inbox.
+    source: str = ""
 
     @property
     def phone(self) -> str:
@@ -113,6 +117,7 @@ def parse_request(payload) -> TurnRequest:
         raw_phone=str(data.get("phone") or ""),
         memory=data.get("memory") is not False,
         recent_activity=_parse_recent_activity(data.get("recent_activity")),
+        source=TEAM_SOURCE if data.get("source") == TEAM_SOURCE else "",
         **_parse_attachment(data.get("attachment")),
     )
 
@@ -304,7 +309,8 @@ def prepare_turn(request: TurnRequest) -> dict | PreparedTurn:
         guard=guard,
         prompt=recent_activity_block(request.recent_activity, settings.timezone)
         + attachment_block(request.attachment_kind, request.attachment_status, request.attachment_text)
-        + wrap_untrusted(request.prompt),
+        + team_message_block(request.source)
+        + wrap_untrusted(request.prompt, source=request.source),
         session_manager=session_manager,
         region=config.region,
     )

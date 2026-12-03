@@ -100,7 +100,7 @@ class UnreadInWsHandlerTest(unittest.TestCase):
 class ConversationViewTest(unittest.TestCase):
     def test_exposes_the_unread_count_and_hides_internals(self):
         view = store.conversation_view({"phone": "1", "unread_count": 3, "search_key": "x", "inbox": "all"})
-        self.assertEqual(view, {"phone": "1", "unread_count": 3, "unreadCount": 3})
+        self.assertEqual(view, {"phone": "1", "unread_count": 3, "unreadCount": 3, "takenBy": None, "takenAt": None, "pendingChoice": False})
 
     def test_a_conversation_without_counter_has_none_unread(self):
         self.assertEqual(store.conversation_view({"phone": "1"})["unreadCount"], 0)
@@ -140,7 +140,7 @@ class SearchTest(unittest.TestCase):
             store, "list_conversations", return_value=[]
         ) as listing:
             response = get_conversations.handler(caller(queryStringParameters={"search": "jo"}), None)
-            self.assertEqual(json.loads(response["body"])["data"], [{"phone": "1", "unreadCount": 0}])
+            self.assertEqual(json.loads(response["body"])["data"], [{"phone": "1", "unreadCount": 0, "takenBy": None, "takenAt": None, "pendingChoice": False}])
             search.assert_called_once_with("jo")
             get_conversations.handler(caller(queryStringParameters={"search": "j"}), None)
             listing.assert_called_once()
@@ -170,7 +170,7 @@ class MarkReadTest(unittest.TestCase):
         self.assertEqual(call["ExpressionAttributeValues"], {":zero": 0})
         self.assertEqual(call["ConditionExpression"], "attribute_exists(phone)")
         self.mocks[1].assert_called_once_with(
-            realtime.INBOX_CHANNEL, realtime.CONVERSATION_UPDATED, payload={"phone": "56911111111", "unread_count": 0, "unreadCount": 0}
+            realtime.INBOX_CHANNEL, realtime.CONVERSATION_UPDATED, payload={"phone": "56911111111", "unread_count": 0, "unreadCount": 0, "takenBy": None, "takenAt": None, "pendingChoice": False}
         )
 
     def test_an_unknown_conversation_is_404(self):

@@ -4,7 +4,8 @@ They sit in one Parameter Store JSON edited from the web (Agente IA), so a
 change reaches ws-handler within the cache time and needs no deploy:
 
     {"memory": {"mode": "window", "minutes": 60},
-     "rateLimit": {"enabled": true, "perHour": 30}}
+     "rateLimit": {"enabled": true, "perHour": 30},
+     "humanMode": {"timeoutMinutes": 0}}
 
 ``memory.mode``:
 
@@ -13,6 +14,10 @@ change reaches ws-handler within the cache time and needs no deploy:
                      Memory keeps for long-term facts still applies);
 * ``window``       - the conversation continues until the customer is silent for
                      ``minutes``; the next message starts a clean one.
+
+``humanMode.timeoutMinutes``: how long a conversation left with a person may
+stay quiet before the next customer message asks who they want to continue
+with; 0 means no limit.
 
 A parameter that is missing or unreadable gives the defaults, so an older
 deployment keeps answering.
@@ -38,6 +43,7 @@ MIN_MINUTES, MAX_MINUTES = 1, 10080
 MIN_PER_HOUR, MAX_PER_HOUR = 1, 9999
 DEFAULT_MINUTES = 60
 DEFAULT_PER_HOUR = 30
+MIN_HUMAN_TIMEOUT, MAX_HUMAN_TIMEOUT = 5, 10080
 
 _cache: dict = {"until": 0.0, "value": None}
 _ssm = None
@@ -59,11 +65,25 @@ def _default_limit() -> dict:
     return {"enabled": True, "perHour": min(max(value, MIN_PER_HOUR), MAX_PER_HOUR)}
 
 
+def _default_human_timeout() -> int:
+    try:
+        value = int(os.environ.get("HUMAN_MODE_TIMEOUT_MINUTES") or 0)
+    except ValueError:
+        return 0
+    return value if value == 0 or MIN_HUMAN_TIMEOUT <= value <= MAX_HUMAN_TIMEOUT else 0
+
+
 def defaults() -> dict:
     return {
         "memory": {"mode": MEMORY_WINDOW, "minutes": DEFAULT_MINUTES},
         "rateLimit": _default_limit(),
+        "humanMode": {"timeoutMinutes": _default_human_timeout()},
     }
+
+
+def human_timeout_minutes() -> int:
+    """Minutes of silence after which a conversation left with a person asks the customer; 0 = never."""
+    return int((read().get("humanMode") or {}).get("timeoutMinutes") or 0)
 
 
 def _whole(value, low: int, high: int, name: str) -> int:
@@ -78,7 +98,11 @@ def merge(current: dict, changes: dict) -> dict:
     """``current`` with the validated ``changes`` applied; raises SettingsError."""
     if not isinstance(changes, dict):
         raise SettingsError("Expected a JSON object")
-    result = {"memory": dict(current["memory"]), "rateLimit": dict(current["rateLimit"])}
+    result = {
+        "memory": dict(current["memory"]),
+        "rateLimit": dict(current["rateLimit"]),
+        "humanMode": {"timeoutMinutes": 0, **(current.get("humanMode") or {})},
+    }
     memory = changes.get("memory")
     if memory is not None:
         if not isinstance(memory, dict):
@@ -99,6 +123,18 @@ def merge(current: dict, changes: dict) -> dict:
             result["rateLimit"]["enabled"] = limit["enabled"]
         if "perHour" in limit:
             result["rateLimit"]["perHour"] = _whole(limit["perHour"], MIN_PER_HOUR, MAX_PER_HOUR, "rateLimit.perHour")
+    human = changes.get("humanMode")
+    if human is not None:
+        if not isinstance(human, dict):
+            raise SettingsError("humanMode must be an object")
+        if "timeoutMinutes" in human:
+            value = human["timeoutMinutes"]
+            if value == 0 and not isinstance(value, bool):
+                result["humanMode"]["timeoutMinutes"] = 0
+            else:
+                result["humanMode"]["timeoutMinutes"] = _whole(
+                    value, MIN_HUMAN_TIMEOUT, MAX_HUMAN_TIMEOUT, "humanMode.timeoutMinutes"
+                )
     return result
 
 
@@ -118,7 +154,7 @@ def _parse(raw: str) -> dict:
         return settings
     if not isinstance(stored, dict):
         return settings
-    for key in ("memory", "rateLimit"):
+    for key in ("memory", "rateLimit", "humanMode"):
         for field, value in (stored.get(key) or {}).items() if isinstance(stored.get(key), dict) else []:
             try:
                 settings = merge(settings, {key: {field: value}})

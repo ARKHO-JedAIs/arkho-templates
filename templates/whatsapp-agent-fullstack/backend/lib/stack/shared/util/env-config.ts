@@ -83,6 +83,8 @@ export type VoiceProviderName = (typeof VOICE_PROVIDERS)[number];
 export const DEFAULT_AGENT_MODEL_ID = 'us.anthropic.claude-sonnet-4-6';
 export const DEFAULT_AGENT_RATE_LIMIT_PER_HOUR = 30;
 export const AGENT_BUSINESS_DESCRIPTION_MAX_LENGTH = 500;
+export const HUMAN_MODE_TIMEOUT_MIN_MINUTES = 5;
+export const HUMAN_MODE_TIMEOUT_MAX_MINUTES = 10080;
 
 /**
  * The AI agent that answers WhatsApp (AgentFactory). `none` creates no agent
@@ -99,6 +101,11 @@ export interface AgentConfig {
   memoryMode: AgentMemoryMode;
   /** AGENT_RATE_LIMIT_PER_HOUR: agent turns per customer per hour; null (empty) = no limit. */
   rateLimitPerHour: number | null;
+  /**
+   * HUMAN_MODE_TIMEOUT_MINUTES: how long a conversation left with a person may stay quiet before
+   * the next customer message asks who to continue with; 0 = no limit.
+   */
+  humanModeTimeoutMinutes: number;
   /** AGENT_BUSINESS_API_URL: optional HTTPS API the agent tools may call. */
   businessApiUrl?: string;
   /**
@@ -205,6 +212,19 @@ function agentEnv(): AgentConfig {
     process.exit(1);
   }
 
+  const humanTimeout = process.env.HUMAN_MODE_TIMEOUT_MINUTES?.trim() || '0';
+  const humanModeTimeoutMinutes = Number(humanTimeout);
+  if (
+    !/^[0-9]{1,5}$/.test(humanTimeout) ||
+    (humanModeTimeoutMinutes !== 0 &&
+      (humanModeTimeoutMinutes < HUMAN_MODE_TIMEOUT_MIN_MINUTES || humanModeTimeoutMinutes > HUMAN_MODE_TIMEOUT_MAX_MINUTES))
+  ) {
+    console.error(
+      `Error: HUMAN_MODE_TIMEOUT_MINUTES must be 0 (no limit) or a whole number from ${HUMAN_MODE_TIMEOUT_MIN_MINUTES} to ${HUMAN_MODE_TIMEOUT_MAX_MINUTES}`
+    );
+    process.exit(1);
+  }
+
   const voiceProvider = choiceEnv('VOICE_PROVIDER', VOICE_PROVIDERS, 'none');
 
   const visionModelId = optionalModelId('AGENT_VISION_MODEL_ID');
@@ -227,6 +247,7 @@ function agentEnv(): AgentConfig {
     businessDescription,
     memoryMode,
     rateLimitPerHour: rateLimit === undefined ? DEFAULT_AGENT_RATE_LIMIT_PER_HOUR : rateLimit === '' ? null : Number(rateLimit),
+    humanModeTimeoutMinutes,
     businessApiUrl,
     voiceProvider,
     visionModelId,

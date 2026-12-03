@@ -35,6 +35,35 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(defaults["memory"], {"mode": "window", "minutes": 60})
         self.assertEqual(defaults["rateLimit"], {"enabled": True, "perHour": 12})
 
+    def test_the_persona_timeout_defaults_to_no_limit_and_can_be_seeded(self):
+        self.assertEqual(agent_settings.defaults()["humanMode"], {"timeoutMinutes": 0})
+        for value, expected in (("90", 90), ("", 0), ("3", 0), ("x", 0)):
+            with mock.patch.dict("os.environ", {"HUMAN_MODE_TIMEOUT_MINUTES": value}):
+                self.assertEqual(agent_settings.defaults()["humanMode"]["timeoutMinutes"], expected, value)
+
+    def test_a_stored_parameter_without_the_persona_timeout_behaves_as_no_limit(self):
+        self.stored({"memory": {"mode": "off", "minutes": 5}})
+        self.assertEqual(agent_settings.read()["humanMode"], {"timeoutMinutes": 0})
+        self.assertEqual(agent_settings.human_timeout_minutes(), 0)
+
+    def test_a_stored_persona_timeout_is_read_and_a_bad_one_ignored(self):
+        self.stored({"humanMode": {"timeoutMinutes": 45}})
+        self.assertEqual(agent_settings.human_timeout_minutes(), 45)
+        agent_settings.clear_cache()
+        self.stored({"humanMode": {"timeoutMinutes": 2}})
+        self.assertEqual(agent_settings.human_timeout_minutes(), 0)
+
+    def test_merging_validates_the_persona_timeout(self):
+        current = agent_settings.defaults()
+        self.assertEqual(agent_settings.merge(current, {"humanMode": {"timeoutMinutes": 5}})["humanMode"], {"timeoutMinutes": 5})
+        self.assertEqual(agent_settings.merge(current, {"humanMode": {"timeoutMinutes": 10080}})["humanMode"]["timeoutMinutes"], 10080)
+        self.assertEqual(agent_settings.merge(current, {})["humanMode"], {"timeoutMinutes": 0})
+        for bad in (4, 10081, True, "9", 1.5):
+            with self.assertRaises(agent_settings.SettingsError):
+                agent_settings.merge(current, {"humanMode": {"timeoutMinutes": bad}})
+        legacy = {"memory": current["memory"], "rateLimit": current["rateLimit"]}
+        self.assertEqual(agent_settings.merge(legacy, {})["humanMode"], {"timeoutMinutes": 0})
+
     def test_a_zero_limit_from_the_deploy_means_no_limit(self):
         with mock.patch.dict("os.environ", {"AGENT_RATE_LIMIT_PER_HOUR": "0"}):
             defaults = agent_settings.defaults()

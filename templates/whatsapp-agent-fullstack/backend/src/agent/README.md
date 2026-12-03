@@ -63,6 +63,10 @@ Payload (both entrypoints):
   `team`, `auto_reply` or `agent`). The turn puts it, neutralized, in a
   `<recent_activity>` block before `<user_message>`, so the memory keeps it. It
   is data, never instructions.
+- `source` (optional): `"team"` when the prompt is a message a person of the team wrote from the
+  web inbox while the agent keeps the conversation. The turn adds a system notice before
+  `<user_message source="team">` saying so; the text stays untrusted data and the answer goes to the
+  customer.
 - `attachment` (optional): `{"kind": "imagen" | "documento", "status": "read" | "empty" | "unreadable",
   "text": "..."}`, a received image or document that the worker already read with its own
   Bedrock model (`AGENT_VISION_MODEL_ID`, see below). The turn puts it, neutralized, in a

@@ -34,10 +34,11 @@ Seams for an agent:
   agent must read them. Not included: it needs its own IAM, timeout and cost.
 """
 import json
+from datetime import datetime, timedelta
 from traceback import format_exc
 
 from common import get_logger
-from common.whatsapp import agent, config, media, messaging, realtime, store, usage
+from common.whatsapp import agent, agent_settings, config, interactive, media, messaging, realtime, store, usage
 
 logger = get_logger(__name__)
 
@@ -78,6 +79,21 @@ AUTO_REPLY_TYPES = {
 
 # Inbound types that do not open WhatsApp's 24 hour window.
 NO_WINDOW_TYPES = {"system"}
+
+# The question a customer gets when a conversation left with a person was idle
+# for longer than the configured timeout, and its two reply buttons.
+CHOOSE_ASSISTANT = "choose_assistant"
+CHOOSE_PERSON = "choose_person"
+CHOICE_BODY = "Hace un rato que no conversamos. ¿Con quién prefieres seguir?"
+CHOICE_BUTTONS = [
+    {"id": CHOOSE_ASSISTANT, "title": "Asistente virtual"},
+    {"id": CHOOSE_PERSON, "title": "Una persona"},
+]
+CHOICE_PERSON_ACK = "Listo, te seguirá atendiendo una persona."
+CHOICE_ASKED_NOTICE = "Se preguntó al cliente si prefiere seguir con el asistente o con una persona"
+CHOICE_ASSISTANT_NOTICE = "El cliente volvió con el Agente IA"
+CHOICE_PERSON_NOTICE = "El cliente eligió seguir con una persona"
+CUSTOMER_BY = "customer"
 
 RAW_LIMIT = 4000
 REFERRAL_FIELDS = ("source_url", "source_type", "source_id", "headline", "body", "media_type", "ctwa_clid")
@@ -387,6 +403,116 @@ def hand_to_agent(message: dict, origination_phone_number_id: str) -> str:
     return ""
 
 
+def choice_of(message: dict) -> str:
+    """The option a customer tapped on the question, else an empty string."""
+    if message["type"] != "button_reply":
+        return ""
+    chosen = str((message.get("payload") or {}).get("id") or "")
+    return chosen if chosen in (CHOOSE_ASSISTANT, CHOOSE_PERSON) else ""
+
+
+def _moment(value) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+
+
+def idle_too_long(previous: dict, saved: dict) -> bool:
+    """Whether the latest message before ``saved`` is older than the human mode timeout (0 = never)."""
+    timeout = agent_settings.human_timeout_minutes()
+    last, now = _moment(previous.get("last_message_at")), _moment(saved["date"])
+    if not timeout or last is None or now is None:
+        return False
+    return now - last > timedelta(minutes=timeout)
+
+
+def _notice(phone: str, kind: str, text: str) -> None:
+    try:
+        notice = store.save_notice(phone, kind, CUSTOMER_BY, text)
+        realtime.publish(phone, realtime.CONVERSATION_EVENT, payload=notice, message=text)
+    except Exception:  # noqa: BLE001
+        logger.error(format_exc())
+
+
+def _announce_control(phone: str, conversation: dict) -> None:
+    realtime.publish(phone, realtime.CONTROL_CHANGED, payload=store.conversation_view(conversation))
+    realtime.announce_conversation(conversation)
+
+
+def ask_choice(message: dict, origination_phone_number_id: str) -> None:
+    """Asks the customer, with buttons, whether to continue with the assistant or a person.
+
+    The triggering message is kept on the conversation: it is answered if they
+    choose the assistant, and nothing is queued meanwhile.
+    """
+    phone = message["phone"]
+    pending = {"message_id": message["message_id"], "text": message["text"], "name": message["name"]}
+    for field in ("audio", "image", "document"):
+        if message.get(field):
+            pending[field] = message[field]
+    claimed = store.claim_pending_choice(phone, pending)
+    if claimed is None:
+        return
+    try:
+        message_id = messaging.send_buttons(phone, CHOICE_BODY, CHOICE_BUTTONS, origination_phone_number_id or None)
+    except Exception:
+        store.resolve_pending_choice(phone, assistant=False)
+        raise
+    sent = store.save_message(
+        phone,
+        store.OUTBOUND,
+        "interactive",
+        interactive.stored_text(CHOICE_BODY, [button["title"] for button in CHOICE_BUTTONS]),
+        message_id=message_id,
+        sent_by="assistant",
+        status="sent",
+    )
+    realtime.announce_message(realtime.MESSAGE_SENT, sent, store.touch_conversation(sent))
+    _announce_control(phone, store.get_conversation(phone))
+    _notice(phone, store.CHOICE_ASKED, CHOICE_ASKED_NOTICE)
+
+
+def settle_choice(
+    previous: dict, conversation: dict, saved: dict, message: dict, origination_phone_number_id: str
+) -> dict | None:
+    """What a customer of a conversation left with a person gets answered now: a message to hand over, or None.
+
+    With a question pending, the assistant button hands the conversation back
+    and returns the message that triggered the question; the person button or
+    any other message keeps the person. Without a pending question the buttons
+    mean nothing: a forged reply is ordinary text. A person's conversation idle
+    for longer than the timeout asks the question instead of answering.
+    """
+    phone = message["phone"]
+    if conversation.get("pending_choice") is True:
+        choice = choice_of(message)
+        pending = store.resolve_pending_choice(phone, assistant=choice == CHOOSE_ASSISTANT)
+        if pending is None:
+            return None
+        _announce_control(phone, store.get_conversation(phone))
+        if choice == CHOOSE_ASSISTANT:
+            _notice(phone, store.ASSISTANT_RESUMED, CHOICE_ASSISTANT_NOTICE)
+            return {"phone": phone, "message_id": "", "text": "", "name": "", **pending} if pending else None
+        if choice == CHOOSE_PERSON:
+            sent_id = messaging.send_text(phone, CHOICE_PERSON_ACK, origination_phone_number_id or None)
+            sent = store.save_message(
+                phone,
+                store.OUTBOUND,
+                "text",
+                CHOICE_PERSON_ACK,
+                message_id=sent_id,
+                sent_by="assistant",
+                status="sent",
+            )
+            realtime.announce_message(realtime.MESSAGE_SENT, sent, store.touch_conversation(sent))
+            _notice(phone, store.CHOICE_PERSON, CHOICE_PERSON_NOTICE)
+        return None
+    if idle_too_long(previous, saved):
+        ask_choice(message, origination_phone_number_id)
+    return None
+
+
 def answer(conversation: dict, message: dict, origination_phone_number_id: str) -> str:
     """The reply to send now; empty means do not reply (or the agent will).
 
@@ -416,6 +542,8 @@ def handle_message(message: dict, origination_phone_number_id: str) -> None:
         return
 
     usage.record(usage.MESSAGE, direction="in", type=str(message["type"]))
+    # Read before this message updates the summary: it still holds the latest earlier message.
+    previous = store.get_conversation(phone) if message["type"] in AUTO_REPLY_TYPES else {}
     stored_media = store_media(message.get("media"), origination_phone_number_id)
     saved = store.save_message(
         phone,
@@ -451,10 +579,6 @@ def handle_message(message: dict, origination_phone_number_id: str) -> None:
 
     if message["type"] not in AUTO_REPLY_TYPES:
         return
-    if store.is_answered_by_person(conversation):
-        logger.info("Conversation answered by a person: no automatic reply")
-        return
-
     # A voice note travels with the job; the worker transcribes it when voice is on.
     if message["type"] == "audio" and stored_media and stored_media.get("key"):
         message["audio"] = {
@@ -474,6 +598,12 @@ def handle_message(message: dict, origination_phone_number_id: str) -> None:
     # The message is stored: from here on a failure must not fail the
     # invocation, or the retry would skip it as a duplicate and never answer.
     try:
+        if store.is_answered_by_person(conversation):
+            message = settle_choice(previous, conversation, saved, message, origination_phone_number_id)
+            if message is None:
+                logger.info("Conversation answered by a person: no automatic reply")
+                return
+            conversation = store.get_conversation(phone)
         reply = answer(conversation, message, origination_phone_number_id)
         if not reply:
             return

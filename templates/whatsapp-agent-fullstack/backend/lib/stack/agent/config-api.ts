@@ -28,6 +28,7 @@ export interface AgentConfigApiProps {
   /** Seeds the settings the function reads before the parameter exists. */
   /** null = no limit. */
   rateLimitPerHour: number | null;
+  humanModeTimeoutMinutes: number;
   /** What the agent uses until a model is chosen from the web. */
   defaultModel: { id: string; temperature: number; maxTokens: number };
 }
@@ -75,6 +76,7 @@ export class AgentConfigApi extends Construct {
       settingsKey,
       longTermMemoryMode,
       rateLimitPerHour,
+      humanModeTimeoutMinutes,
       defaultModel,
     } = props;
     const { envName, projectName, isProd } = params;
@@ -152,7 +154,7 @@ export class AgentConfigApi extends Construct {
 
     this.settingsFunction = new LambdaConstruct(this, 'SettingsAdminLambda', {
       functionName: `${prefix}-agent-settings-admin`,
-      description: 'Agent settings API: memory window and answer limit',
+      description: 'Agent settings API: memory window, answer limit and Persona idle timeout',
       code: Code.fromAsset('src/lambda/agent/settings-admin'),
       handler: 'index.handler',
       runtime: PYTHON_RUNTIME,
@@ -161,6 +163,7 @@ export class AgentConfigApi extends Construct {
         AGENT_SETTINGS_PARAMETER_NAME: promptParameter.getParameterName(settingsKey),
         AGENT_MEMORY_MODE: longTermMemoryMode,
         AGENT_RATE_LIMIT_PER_HOUR: String(rateLimitPerHour ?? 0),
+        HUMAN_MODE_TIMEOUT_MINUTES: String(humanModeTimeoutMinutes),
       },
       logging: {
         logRetention: RetentionDays.ONE_MONTH,
