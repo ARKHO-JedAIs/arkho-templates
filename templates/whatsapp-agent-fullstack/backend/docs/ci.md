@@ -135,7 +135,12 @@ any push actually deploys:
 2. Repository settings > Deployments: rename the three defaults to `dev`,
    `staging`, and `prod`.
 3. On each Deployment, set only `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`
-   (secured) for an IAM user able to deploy this stack, and `AWS_REGION`. Do
+   (secured) for an IAM user able to deploy this stack, and `AWS_REGION`. If
+   the project was generated with the region "other" (`.env` has
+   `AWS_REGION=other` and `AWS_REGION_OTHER=<code>`), set `AWS_REGION` to the
+   real code, or keep `other` and also set `AWS_REGION_OTHER` to it: the
+   pipeline and `scripts/with-deploy-config.mjs` resolve it before touching
+   AWS. Do
    **not** add `PROJECT_NAME` (fixed in the pipeline) or the WhatsApp/agent/SSO
    variables (they come from Secrets Manager - see "Deploy-time config").
    If the stack was already deployed by hand, point the `dev` credentials at

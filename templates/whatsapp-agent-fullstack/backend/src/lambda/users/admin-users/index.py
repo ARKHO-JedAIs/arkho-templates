@@ -90,6 +90,12 @@ def access_enabled() -> bool:
     return bool(os.environ.get("ACCESS_TABLE_NAME"))
 
 
+def refresh_roles() -> None:
+    """roles-admin runs in another container and clears only its own cache: read the roles fresh."""
+    if access_enabled():
+        access.clear_cache()
+
+
 def role_groups() -> dict[str, str]:
     """role -> Cognito group: the system roles, then (with access control) the ones made from the web."""
     groups = dict(SYSTEM_GROUPS)
@@ -114,6 +120,7 @@ def roles_of(event: dict, body: dict) -> list[str] | None:
     roles = body.get("roles")
     if roles is None:
         return None
+    refresh_roles()
     known = role_groups()
     if not isinstance(roles, list) or any(role not in known for role in roles):
         raise ApiError(422, "VALIDATION_ERROR", f"roles must be a list of {', '.join(known)}")
@@ -267,6 +274,7 @@ def route(event: dict):
     username = str((event.get("pathParameters") or {}).get("username") or "")
 
     if resource == "/admin/roles" and method == "GET":
+        refresh_roles()
         return create_success_response(data=[
             {"id": role, "name": access.role_label(role)[0], "description": access.role_label(role)[1]}
             for role in assignable(event)

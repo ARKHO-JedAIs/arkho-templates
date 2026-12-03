@@ -83,7 +83,7 @@ Una página nueva **arranca solo para admin y developer**. Al abrir **Roles y pe
 
 ## Tareas comunes
 
-- **Hacerte developer:** pon tu correo en `DEVELOPER_EMAILS` de `backend/.env`, separado por comas si son varios. Inicia sesión una vez para que el usuario exista en Cognito y despliega. La semilla te agrega al grupo.
+- **Hacerte developer:** pon tu correo en `DEVELOPER_EMAILS` de `backend/.env`, separado por comas si son varios. Despliega y, si tu usuario ya existe en Cognito, la semilla te agrega al grupo. Si entras por primera vez con Microsoft o Google (la cuenta se crea después del despliegue), un trigger **Pre Token Generation** (`pre-token`) te agrega al grupo `developer` en ese mismo inicio de sesión y el token ya trae el rol. Ese trigger existe solo para dejar developers al arrancar: no asigna ningún rol por defecto y cualquier otro usuario pasa sin cambios. Solo se despliega si `DEVELOPER_EMAILS` no está vacío.
 - **Agregar una página propia del proyecto:**
   1. En el front, declara `menu: "reportes"` (con `label`, `icon` y `path`) en su `section.tsx`: la ruta y el menú siguen los permisos de ese identificador.
   2. En su Lambda, revisa el permiso con `access.allowed(event, "reportes")`.
@@ -96,9 +96,10 @@ Una página nueva **arranca solo para admin y developer**. Al abrir **Roles y pe
 
 | Archivo | Qué hace |
 |---|---|
-| `backend/lib/stack/access/index.ts` | Tabla, grupo developer, semilla, `/me/permissions`, rutas de `/admin/access` y authorizer de AppSync |
+| `backend/lib/stack/access/index.ts` | Tabla, grupos admin y developer, semilla, `/me/permissions`, rutas de `/admin/access` y authorizer de AppSync |
 | `backend/src/layer/python-common/python/common/access/__init__.py` | Catálogo, permisos por defecto, `has` / `allowed` / `assignable_roles` y `menu_layout` |
 | `backend/src/lambda/access/seed/` | Semilla: permisos por defecto y `DEVELOPER_EMAILS` |
+| `backend/src/lambda/access/pre-token/` | Trigger de Cognito (Pre Token Generation): agrega a `developer` a quien esté en `DEVELOPER_EMAILS` en su primer inicio de sesión; no toca a nadie más |
 | `backend/src/lambda/access/me-permissions/` | `GET /me/permissions` (con la estructura del menú) |
 | `backend/src/lambda/access/appsync-authorizer/` | Autoriza la suscripción en vivo según el permiso `whatsapp` |
 | `backend/src/lambda/access/roles-admin/` | API de la pantalla: `GET /admin/access` (incluye `layout`), crear, editar y eliminar roles, `POST /admin/access/pages` (sincroniza las páginas del front), `PUT` y `DELETE /admin/access/menu` (guarda o restablece la estructura del menú) |

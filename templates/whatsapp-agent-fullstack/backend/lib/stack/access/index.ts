@@ -4,7 +4,7 @@ import { UserPoolGroup } from 'aws-cdk-lib/aws-cognito';
 import { Code, Function as LambdaFunction, ILayerVersion } from 'aws-cdk-lib/aws-lambda';
 import { RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { Trigger } from 'aws-cdk-lib/triggers';
-import { Construct, IConstruct } from 'constructs';
+import { Construct } from 'constructs';
 import { DynamoConstruct } from '../../construct/dynamo-construct';
 import { LambdaConstruct } from '../../construct/lambda-construct';
 import { ApiFactory } from '../api';
@@ -22,6 +22,8 @@ export interface AccessFactoryProps {
   apiFactory: ApiFactory;
   /** Users the seed puts in the developer group (by email). */
   developerEmails: string[];
+  /** The admin role group (WHATSAPP_ADMIN_GROUP, `admin` when empty). */
+  adminGroup?: string;
   /** VOICE_PROVIDER: the Voz page is offered to roles only when it is polly. */
   voiceProvider?: string;
 }
@@ -32,7 +34,7 @@ export const DEVELOPER_GROUP = 'developer';
  * Roles and permissions (common.access in the python-common layer):
  *
  * - the access-control table: what each role may see (menu) and do (actions);
- * - the hidden `developer` group (admin lives in UsersFactory);
+ * - the `admin` group and the hidden `developer` group;
  * - the seed, run on deploy: default permissions where missing, the
  *   DEVELOPER_EMAILS users in developer (a user with no role has no access);
  * - GET /me/permissions, which the frontend builds its sidebar from (with the saved menu layout);
@@ -46,12 +48,11 @@ export const DEVELOPER_GROUP = 'developer';
 export class AccessFactory extends Construct {
   public readonly table: DynamoConstruct;
   public readonly realtimeAuthorizer: LambdaConstruct;
-  private readonly seedTrigger: Trigger;
 
   constructor(scope: Construct, id: string, props: AccessFactoryProps) {
     super(scope, id);
 
-    const { params, layerFactory, jwtLayers, cognitoFactory, apiFactory, developerEmails, voiceProvider } = props;
+    const { params, layerFactory, jwtLayers, cognitoFactory, apiFactory, developerEmails, adminGroup, voiceProvider } = props;
     const { envName, projectName, isProd } = params;
     const prefix = `${projectName}-${envName}`;
     const userPool = cognitoFactory.cognitoConstruct.userPool;
@@ -78,6 +79,12 @@ export class AccessFactory extends Construct {
       precedence: 0,
     });
 
+    const adminRoleGroup = new UserPoolGroup(this, 'AdminGroup', {
+      userPool,
+      groupName: adminGroup || 'admin',
+      description: 'Administrators: every screen, including Usuarios',
+    });
+
     const seed = new LambdaConstruct(this, 'SeedLambda', {
       functionName: `${prefix}-access-seed`,
       description: 'Seeds the default roles and assigns the developer group',
@@ -100,10 +107,10 @@ export class AccessFactory extends Construct {
       'cognito-idp:AdminListGroupsForUser',
       'cognito-idp:AdminAddUserToGroup'
     );
-    this.seedTrigger = new Trigger(this, 'SeedTrigger', {
+    new Trigger(this, 'SeedTrigger', {
       handler: seed.function,
       executeOnHandlerChange: true,
-      executeAfter: [this.table, developerGroup],
+      executeAfter: [this.table, developerGroup, adminRoleGroup],
     });
 
     const mePermissions = new LambdaConstruct(this, 'MePermissionsLambda', {
@@ -171,10 +178,5 @@ export class AccessFactory extends Construct {
   public grantRead(fn: LambdaFunction): void {
     this.table.table.grantReadData(fn);
     fn.addEnvironment('ACCESS_TABLE_NAME', this.table.tableName);
-  }
-
-  /** Runs the seed only after these exist (the admin group). */
-  public seedAfter(...constructs: IConstruct[]): void {
-    this.seedTrigger.executeAfter(...constructs);
   }
 }

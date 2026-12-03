@@ -273,6 +273,17 @@ class SendTemplateTest(TemplatesTestCase):
         self.assertEqual(status, 422)
         self.assertEqual(body["error"]["code"], "VALIDATION_ERROR")
 
+    def test_records_the_usage_only_after_the_message_is_rendered(self):
+        self.use([summary("saludo_inicial")], {"meta-saludo_inicial-es_PE": body_only("Hola.")})
+        with mock.patch.object(send_template.usage, "record") as record:
+            with mock.patch.object(send_template, "render_message", side_effect=RuntimeError("boom")):
+                status, _ = self.send("saludo_inicial")
+            self.assertEqual(status, 500)
+            record.assert_not_called()
+            status, _ = self.send("saludo_inicial")
+        self.assertEqual(status, 200)
+        record.assert_called_once()
+
     def test_stores_the_rendered_body_not_the_template_name(self):
         fake = self.use([summary("saludo_inicial")], {"meta-saludo_inicial-es_PE": body_only("Hola, bienvenido.")})
         status, _ = self.send("saludo_inicial")

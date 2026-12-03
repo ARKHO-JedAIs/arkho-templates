@@ -53,6 +53,15 @@ RATE_LIMITED_TEXT = (
 FAILED_NOTICE = "El agente no pudo responder; la conversación quedó para una persona"
 BLOCKED_NOTICE = "El agente derivó la conversación: varios mensajes fuera de tema en 24 horas"
 
+# What the agent gets of the conversation it did not take part in (see
+# recent_activity): at most this many messages, each cut to this length.
+RECENT_ACTIVITY_LIMIT = 8
+RECENT_ACTIVITY_MAX_CHARS = 700
+# The agent's last answer as the user saw it: it can differ from what the model wrote.
+LAST_ANSWER_MAX_CHARS = 1500
+SENT_BY_HUMAN = "human"
+TEMPLATE_TYPE = "template"
+
 _clients: dict = {}
 _enabled_cache: dict = {"until": 0.0, "value": True}
 
@@ -221,6 +230,58 @@ def claim_rate_notice(phone: str, moment: datetime | None = None) -> bool:
         if _conditional_failed(error):
             return False
         raise
+
+
+def recent_activity(messages: list[dict]) -> list[dict]:
+    """What happened in the conversation since the agent's last answer, oldest first.
+
+    ``messages`` are the stored messages before the one being answered,
+    oldest first (``store.list_messages``). Walking back from the newest, it
+    stops at the agent's last message: everything after it the agent never
+    saw - a template sent from the web or by the system, what a person of the
+    team wrote while the conversation was theirs, and what the customer wrote
+    meanwhile. Internal notices are left out. Each item: ``{"date", "from",
+    "text"}``, ``from`` being ``user``, ``template``, ``team``, ``auto_reply``
+    or ``agent``: the agent's last answer (its messages in a row) as the user
+    saw it comes first, because it can differ from what the model wrote and a
+    follow-up ("those", "tell me more") is about it.
+    """
+    activity: list[dict] = []
+    last_answer: list[dict] = []
+    for item in reversed(messages):
+        direction = item.get("direction")
+        if direction == store.OUTBOUND and item.get("sent_by") == SENT_BY_AGENT:
+            last_answer.append(item)
+            continue
+        if last_answer:
+            break
+        if direction not in (store.INBOUND, store.OUTBOUND):
+            continue
+        text = " ".join(str(item.get("message") or "").split())
+        if not text:
+            continue
+        if direction == store.INBOUND:
+            source = "user"
+        elif item.get("type") == TEMPLATE_TYPE:
+            source = "template"
+        elif item.get("sent_by") == SENT_BY_HUMAN:
+            source = "team"
+        else:
+            source = "auto_reply"
+        if len(text) > RECENT_ACTIVITY_MAX_CHARS:
+            text = text[: RECENT_ACTIVITY_MAX_CHARS - 3] + "..."
+        activity.append({"date": str(item.get("date") or ""), "from": source, "text": text})
+        if len(activity) == RECENT_ACTIVITY_LIMIT:
+            break
+    result = list(reversed(activity))
+    seen = " / ".join(
+        " ".join(str(item.get("message") or "").split()) for item in reversed(last_answer) if item.get("message")
+    )
+    if seen:
+        if len(seen) > LAST_ANSWER_MAX_CHARS:
+            seen = seen[: LAST_ANSWER_MAX_CHARS - 3] + "..."
+        result.insert(0, {"date": str(last_answer[-1].get("date") or ""), "from": "agent", "text": seen})
+    return result
 
 
 def enqueue(job: dict) -> None:

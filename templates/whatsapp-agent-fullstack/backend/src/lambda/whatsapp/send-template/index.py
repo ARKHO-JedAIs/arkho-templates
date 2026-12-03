@@ -193,8 +193,8 @@ def handler(event, context):
         status, code, message = messaging.client_error(error)
         return create_error_response(message, status if status != 404 else 502, code)
 
-    usage.record(usage.TEMPLATE, category=str(template.get("category") or ""), template=name)
     message_text = render_message(template, text, file is not None, parameters)
+    usage.record(usage.TEMPLATE, category=str(template.get("category") or ""), template=name)
     try:
         sent = store.save_message(
             phone,

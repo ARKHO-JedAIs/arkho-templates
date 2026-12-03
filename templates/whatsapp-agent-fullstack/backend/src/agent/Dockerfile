@@ -10,7 +10,10 @@
 #
 # AgentCore Runtime requires linux/arm64; build with
 #   docker build --platform linux/arm64 -t agent .
-FROM --platform=linux/arm64 python:3.12-slim
+# The base image comes from ECR Public's mirror of the Docker official image:
+# same image as Docker Hub's python:3.12-slim, without Docker Hub's anonymous
+# pull rate limit, which shared CI builders hit.
+FROM --platform=linux/arm64 public.ecr.aws/docker/library/python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -21,10 +24,13 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# ADOT and the Lambda runtime client are runtime launchers, never imported by
-# the code, so they are pinned here instead of in requirements.txt.
-COPY requirements.txt .
-RUN pip install -r requirements.txt aws-opentelemetry-distro==0.19.0 awslambdaric==4.2.3
+# requirements.lock pins every package of the image, transitive ones
+# included, with their hashes (generated from requirements-image.in, see
+# README.md): two builds of the same commit install exactly the same code, and
+# a package missing from the lock fails the build instead of being pulled at
+# whatever version is newest that day.
+COPY requirements.lock .
+RUN pip install --require-hashes --no-deps -r requirements.lock && pip check
 
 COPY src/ .
 

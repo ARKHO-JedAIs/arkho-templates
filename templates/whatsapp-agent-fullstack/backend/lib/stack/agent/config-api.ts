@@ -122,7 +122,7 @@ export class AgentConfigApi extends Construct {
     fn.addToRolePolicy(
       new iam.PolicyStatement({
         sid: 'ManagePrompts',
-        actions: ['bedrock:CreatePrompt', 'bedrock:UpdatePrompt', 'bedrock:GetPrompt', 'bedrock:CreatePromptVersion', 'bedrock:ListPrompts'],
+        actions: ['bedrock:CreatePrompt', 'bedrock:UpdatePrompt', 'bedrock:GetPrompt', 'bedrock:CreatePromptVersion', 'bedrock:ListPrompts', 'bedrock:DeletePrompt'],
         resources: [prompts],
       })
     );

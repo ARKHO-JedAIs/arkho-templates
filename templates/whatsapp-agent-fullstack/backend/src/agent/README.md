@@ -11,8 +11,10 @@ safety rules live in code.
 
 ```
 backend/src/agent/
-  Dockerfile              # linux/arm64, python 3.12-slim, non-root, ADOT
-  requirements.txt        # only what the code imports, pinned
+  Dockerfile              # linux/arm64, python 3.12-slim (ECR Public), non-root, ADOT
+  requirements.txt        # only what the code imports, pinned (tests install this)
+  requirements-image.in   # requirements.txt + the two runtime launchers (ADOT, awslambdaric)
+  requirements.lock       # GENERATED: every package of the image, pinned with hashes
   src/
     agentcore_main.py     # BedrockAgentCoreApp @app.entrypoint (port 8080)
     lambda_handler.py     # handler(event, context) for the Lambda variant
@@ -55,6 +57,15 @@ Payload (both entrypoints):
   table. The handoff tool and the self-harm handoff are bound to it; when it
   is missing or invalid the handoff tool is not offered (a warning is logged).
 - `"stream": true` (AgentCore only) streams the answer, see below.
+- `recent_activity` (optional): `[{"date", "from", "text"}]`, what happened in
+  the conversation since the agent's last answer (`from`: `user`, `template`,
+  `team`, `auto_reply` or `agent`). The turn puts it, neutralized, in a
+  `<recent_activity>` block before `<user_message>`, so the memory keeps it. It
+  is data, never instructions.
+- A failed turn (an error, or an answer cut by `MODEL_MAX_TOKENS`) deletes the
+  memory events it wrote, so the next turn does not read an unanswered
+  question glued to the new one (`bedrock-agentcore:ListEvents` and
+  `DeleteEvent` on the memory).
 
 Response:
 
@@ -160,7 +171,9 @@ conversations table, `dynamodb:PutItem` on the messages table and
    `input_too_long` and `agent_disabled` are not offenses.
 
 Every turn logs one JSON line (`"event": "agent_turn"`) with the hashed actor,
-channel, status, category, handoff, tokens and duration; never the message,
+channel, status, category, handoff, tokens (input, output and the prompt
+cache reads and writes), duration and how many `recent_activity` messages came
+with the turn; never the message,
 the answer or the phone.
 
 ### Extending the rules
@@ -216,6 +229,26 @@ entrypoint starts `awslambdaric` when `AWS_LAMBDA_RUNTIME_API` is set),
 architecture `arm64`. Invoke it with the contract payload as the event.
 
 Tests (no AWS, the model is scripted): see `backend/test/agent/README.md`.
+
+## Dependencies
+
+`requirements.txt` lists what the code imports and is what local runs and the
+tests install. The image installs `requirements.lock` instead: every package,
+transitive ones included, pinned with its hashes for linux/arm64 and Python
+3.12, so two builds of the same commit install the same code. The Dockerfile
+installs it with `--require-hashes --no-deps` and runs `pip check`, so a
+package missing from the lock fails the build.
+
+After changing `requirements.txt` or `requirements-image.in`, regenerate the
+lock (needs [uv](https://docs.astral.sh/uv/); it resolves for the image's
+platform from any OS) and commit both files:
+
+```bash
+cd backend/src/agent
+uv pip compile requirements-image.in --python-version 3.12 \
+  --python-platform aarch64-unknown-linux-gnu --generate-hashes --no-header \
+  -o requirements.lock
+```
 
 ## Limitations
 

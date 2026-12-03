@@ -409,7 +409,30 @@ class InvokeAgentTest(unittest.TestCase):
         self.client = mock.MagicMock()
         patcher = mock.patch.object(agent_worker, "_client", return_value=self.client)
         patcher.start()
+        mock.patch.object(agent_worker, "recent_activity_for", return_value=[]).start()
         self.addCleanup(mock.patch.stopall)
+
+    def test_a_new_agent_build_opens_a_new_runtime_session_with_the_same_memory(self):
+        self.client.invoke_agent_runtime.return_value = {"response": io.BytesIO(b'{"status": "ok", "response": "Hola"}')}
+        tag = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
+        with mock.patch.object(agent_worker, "AGENT_RUNTIME_ARN", "arn:runtime"),                 mock.patch.object(agent_worker, "AGENT_IMAGE_TAG", tag):
+            agent_worker.invoke_agent(job())
+        kwargs = self.client.invoke_agent_runtime.call_args.kwargs
+        self.assertEqual(kwargs["runtimeSessionId"], f"{job()['session_id']}-{tag[-12:]}")
+        self.assertEqual(json.loads(kwargs["payload"].decode("utf-8"))["session_id"], job()["session_id"])
+
+    def test_the_runtime_session_composes_with_every_memory_session_and_stays_valid(self):
+        tag = "sha256:" + "f" * 64
+        with mock.patch.object(agent_worker, "AGENT_IMAGE_TAG", tag),                 mock.patch.object(agent.agent_settings, "read", side_effect=lambda: settings(mode=mode)),                 mock.patch.object(store, "conversations_table", mock.MagicMock()):
+            for mode in ("window", "each_message", "off"):
+                memory_session = agent.resolve_session(PHONE, "wamid.9", NOW)["session_id"]
+                runtime = agent_worker.runtime_session_id(memory_session)
+                self.assertTrue(runtime.startswith(memory_session))
+                self.assertTrue(33 <= len(runtime) <= 256)
+
+    def test_without_an_image_tag_the_runtime_session_is_the_memory_session(self):
+        with mock.patch.object(agent_worker, "AGENT_IMAGE_TAG", ""):
+            self.assertEqual(agent_worker.runtime_session_id(SESSION), SESSION)
 
     def test_agentcore_gets_the_contract_payload_and_session(self):
         self.client.invoke_agent_runtime.return_value = {"response": io.BytesIO(b'{"status": "ok", "response": "Hola"}')}

@@ -1,6 +1,6 @@
 """One conversation turn: the invocation contract shared by both entrypoints.
 
-Payload: ``{"prompt", "actor_id", "session_id", "channel", "user_name", "phone"?, "stream"?}``.
+Payload: ``{"prompt", "actor_id", "session_id", "channel", "user_name", "phone"?, "stream"?, "memory"?, "recent_activity"?}``.
 Response: ``{"status", "response", "handoff", "blocked_category", "usage"}``,
 ``status`` being ``ok``, ``blocked`` or ``error``. A turn never raises and never
 returns a traceback: failures are logged and answered with a generic message.
@@ -20,8 +20,16 @@ from strands.types.exceptions import MaxTokensReachedException
 from . import config as config_module
 from .agent import OutputGuardHook, build_agent
 from .config import AgentSettings, RuntimeConfig, load_settings, runtime_config, with_model
-from .memory import build_session_manager
-from .prompt import CHANNELS, FORMAT_RULES, WHATSAPP, build_system_prompt, fixed_rules, wrap_untrusted
+from .memory import build_session_manager, forget_events_since, turn_start
+from .prompt import (
+    CHANNELS,
+    FORMAT_RULES,
+    WHATSAPP,
+    build_system_prompt,
+    fixed_rules,
+    recent_activity_block,
+    wrap_untrusted,
+)
 from .safety import (
     BLOCKED,
     EMPTY_INPUT,
@@ -45,6 +53,10 @@ TOO_BROAD_MESSAGE = "Tu consulta abarca demasiado para responderla en un solo me
 # Characters held back while streaming, so a leak can still be stopped before
 # the end of it reaches the client.
 STREAM_HOLDBACK_CHARS = 200
+# The recent activity the worker sends is already bounded; this bounds a payload
+# from anywhere else too.
+MAX_RECENT_ACTIVITY = 8
+MAX_RECENT_ACTIVITY_CHARS = 1500
 
 
 @dataclass(frozen=True)
@@ -58,6 +70,7 @@ class TurnRequest:
     raw_phone: str = ""
     # False: this turn neither reads nor writes memory (the "no memory" setting).
     memory: bool = True
+    recent_activity: tuple = ()
 
     @property
     def phone(self) -> str:
@@ -89,7 +102,25 @@ def parse_request(payload) -> TurnRequest:
         stream=data.get("stream") is True,
         raw_phone=str(data.get("phone") or ""),
         memory=data.get("memory") is not False,
+        recent_activity=_parse_recent_activity(data.get("recent_activity")),
     )
+
+
+def _parse_recent_activity(raw) -> tuple:
+    """``[{"date", "from", "text"}]`` from the worker, kept only when well formed."""
+    if not isinstance(raw, list):
+        return ()
+    items = []
+    for item in raw[-MAX_RECENT_ACTIVITY:]:
+        if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip():
+            items.append(
+                {
+                    "date": str(item.get("date") or ""),
+                    "from": str(item.get("from") or ""),
+                    "text": item["text"][:MAX_RECENT_ACTIVITY_CHARS],
+                }
+            )
+    return tuple(items)
 
 
 def wants_stream(payload) -> bool:
@@ -132,8 +163,14 @@ def log_turn(request: TurnRequest, response: dict, started: float, extra: dict |
         "handoff": response.get("handoff"),
         "input_tokens": usage.get("inputTokens"),
         "output_tokens": usage.get("outputTokens"),
+        # With prompt caching most of the prompt is read from the cache, which
+        # inputTokens leaves out: without these two the cost looks near zero.
+        "cache_read_tokens": usage.get("cacheReadInputTokens"),
+        "cache_write_tokens": usage.get("cacheWriteInputTokens"),
         "duration_ms": int((time.perf_counter() - started) * 1000),
         "stream": request.stream,
+        # How many messages of context came with the turn (never their text).
+        "recent_activity": len(request.recent_activity),
     }
     if extra:
         record.update(extra)
@@ -141,11 +178,19 @@ def log_turn(request: TurnRequest, response: dict, started: float, extra: dict |
 
 
 def _usage(result) -> dict | None:
+    """Tokens of the turn; the cache counts only when the model reported them."""
     try:
         accumulated = result.metrics.accumulated_usage
-        return {"inputTokens": int(accumulated["inputTokens"]), "outputTokens": int(accumulated["outputTokens"])}
+        usage = {"inputTokens": int(accumulated["inputTokens"]), "outputTokens": int(accumulated["outputTokens"])}
     except (AttributeError, KeyError, TypeError, ValueError):
         return None
+    for key in ("cacheReadInputTokens", "cacheWriteInputTokens"):
+        try:
+            if accumulated.get(key) is not None:
+                usage[key] = int(accumulated[key])
+        except (AttributeError, TypeError, ValueError):
+            pass
+    return usage
 
 
 def _text(result) -> str:
@@ -162,6 +207,15 @@ class PreparedTurn:
     checker: OutputChecker
     guard: OutputGuardHook
     prompt: str
+    session_manager: object = None
+    region: str = ""
+
+
+def forget_failed_turn(prepared, since) -> dict:
+    """Removes from memory what a failed turn already stored; the count for the turn log."""
+    if not isinstance(prepared, PreparedTurn) or prepared.session_manager is None:
+        return {}
+    return {"forgotten_events": forget_events_since(prepared.session_manager, since, prepared.region)}
 
 
 def output_checker(settings: AgentSettings) -> OutputChecker:
@@ -206,7 +260,8 @@ def prepare_turn(request: TurnRequest) -> dict | PreparedTurn:
     tools = build_tools(config, settings, request.channel, request.phone)
     session_manager = (
         build_session_manager(config, request.actor_id, request.session_id) if request.memory else None
-    )    model_config = with_model(config, settings)
+    )
+    model_config = with_model(config, settings)
     agent = build_agent(model_config, tools.tools, session_manager, system_prompt=system_prompt.blocks, hooks=[guard])
     return PreparedTurn(
         request=request,
@@ -215,7 +270,9 @@ def prepare_turn(request: TurnRequest) -> dict | PreparedTurn:
         tools=tools,
         checker=checker,
         guard=guard,
-        prompt=wrap_untrusted(request.prompt),
+        prompt=recent_activity_block(request.recent_activity, settings.timezone) + wrap_untrusted(request.prompt),
+        session_manager=session_manager,
+        region=config.region,
     )
 
 
@@ -234,7 +291,10 @@ def finish_turn(prepared: PreparedTurn, text: str, usage: dict | None) -> dict:
 def run_turn(payload) -> dict:
     """The non-streaming turn used by Lambda and by AgentCore without ``stream``."""
     started = time.perf_counter()
+    since = turn_start()
     request = parse_request(payload)
+    prepared = None
+    extra: dict = {}
     try:
         prepared = prepare_turn(request)
         if isinstance(prepared, dict):
@@ -245,10 +305,12 @@ def run_turn(payload) -> dict:
     except MaxTokensReachedException:
         logger.warning("The answer hit MODEL_MAX_TOKENS")
         response = make_response(STATUS_OK, TOO_BROAD_MESSAGE)
+        extra = forget_failed_turn(prepared, since)
     except Exception:  # noqa: BLE001
         logger.exception("Agent turn failed")
         response = error_response()
-    log_turn(request, response, started)
+        extra = forget_failed_turn(prepared, since)
+    log_turn(request, response, started, extra)
     return response
 
 
@@ -293,8 +355,11 @@ async def stream_turn(payload) -> AsyncIterator[dict]:
     replaces whatever chunks it already showed with ``response.response``.
     """
     started = time.perf_counter()
+    since = turn_start()
     request = parse_request(payload)
     response = None
+    prepared = None
+    extra: dict = {}
     try:
         prepared = await asyncio.to_thread(prepare_turn, request)
         if isinstance(prepared, dict):
@@ -321,11 +386,13 @@ async def stream_turn(payload) -> AsyncIterator[dict]:
     except MaxTokensReachedException:
         logger.warning("The answer hit MODEL_MAX_TOKENS")
         response = make_response(STATUS_OK, TOO_BROAD_MESSAGE)
+        extra = await asyncio.to_thread(forget_failed_turn, prepared, since)
     except Exception:  # noqa: BLE001
         logger.exception("Agent streaming turn failed")
         response = error_response()
-        log_turn(request, response, started)
+        extra = await asyncio.to_thread(forget_failed_turn, prepared, since)
+        log_turn(request, response, started, extra)
         yield {"event": "error", "response": response}
         return
-    log_turn(request, response, started)
+    log_turn(request, response, started, extra)
     yield {"event": "done", "response": response}

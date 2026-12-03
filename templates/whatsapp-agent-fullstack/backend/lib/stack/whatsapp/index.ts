@@ -92,6 +92,7 @@ export interface WhatsAppFunction {
 
 /** Default lifetime of a presigned media URL (MEDIA_URL_TTL_SECONDS). */
 export const DEFAULT_MEDIA_URL_TTL_SECONDS = 900;
+export const DEFAULT_USAGE_TIMEZONE = 'America/Santiago';
 const INBOUND_MEDIA_PREFIX = 'media/';
 const OUTBOUND_MEDIA_PREFIX = 'outbound/';
 
@@ -483,7 +484,12 @@ export class WhatsAppFactory extends Construct {
       environment: {
         WHATSAPP_CONVERSATIONS_TABLE_NAME: this.conversationsTable.tableName,
         WHATSAPP_MESSAGES_TABLE_NAME: this.messagesTable.tableName,
-        ...(usageAccess ? { WHATSAPP_USAGE_TABLE_NAME: this.usageTable.tableName } : {}),
+        ...(usageAccess
+          ? {
+              WHATSAPP_USAGE_TABLE_NAME: this.usageTable.tableName,
+              USAGE_TIMEZONE: whatsapp.usageTimezone ?? DEFAULT_USAGE_TIMEZONE,
+            }
+          : {}),
         WHATSAPP_CONFIGURATION_PARAMETER_NAME: this.parameters.getParameterName(CONFIGURATION_KEY),
         WHATSAPP_ADMIN_GROUP: whatsapp.adminGroup,
         APPSYNC_GRAPHQL_URL: this.eventsApi.graphqlUrl,

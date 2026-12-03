@@ -69,6 +69,9 @@ QUESTION_VARIABLE = "pregunta"
 MAX_PARAMETER_BYTES = 8000
 MODEL_PREFIXES = ("us.anthropic.claude-", "global.anthropic.claude-")
 VARIABLE = re.compile(r"\{\{\s*([A-Za-z][A-Za-z0-9_]{0,99})\s*\}\}")
+PARAMETER_NAME_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,99}")
+MAX_PARAMETER_VALUE = 200
+MAX_PARAMETERS = 30
 
 # Web field -> SSM key the agent reads (agent_core.config).
 FIELDS = {
@@ -219,11 +222,27 @@ def validate(config) -> dict:
     if not isinstance(parameters, dict):
         raise ApiError(422, "VALIDATION_ERROR", "parameters must be an object")
     clean["parameters"] = {}
-    for name in variables_of(clean["instructions"]):
+    used = variables_of(clean["instructions"])
+    for name in used:
         value = str(parameters.get(name) or "").strip()
-        if not value or len(value) > 200:
-            raise ApiError(422, "MISSING_VARIABLE", f"Give {{{{{name}}}}} a value (1 to 200 characters) in Parámetros")
+        if not value or len(value) > MAX_PARAMETER_VALUE:
+            raise ApiError(422, "MISSING_VARIABLE", f"Give {{{{{name}}}}} a value (1 to {MAX_PARAMETER_VALUE} characters) in Parámetros")
         clean["parameters"][name] = value
+    # Parameters not used in the instructions are kept as a catalog to insert later;
+    # the agent and Bedrock only see the ones the text uses. An empty one is dropped.
+    for name, raw in parameters.items():
+        if name in used:
+            continue
+        value = str(raw if raw is not None else "").strip()
+        if not value:
+            continue
+        if not PARAMETER_NAME_PATTERN.fullmatch(str(name)) or name == QUESTION_VARIABLE:
+            raise ApiError(422, "VALIDATION_ERROR", f"{name!r} is not a valid parameter name")
+        if len(value) > MAX_PARAMETER_VALUE:
+            raise ApiError(422, "VALIDATION_ERROR", f"{{{{{name}}}}} must have at most {MAX_PARAMETER_VALUE} characters")
+        clean["parameters"][name] = value
+    if len(clean["parameters"]) > MAX_PARAMETERS:
+        raise ApiError(422, "VALIDATION_ERROR", f"At most {MAX_PARAMETERS} parameters")
 
     size = len(json.dumps(to_live(clean, {"timezone": "America/Santiago"}, None), ensure_ascii=False, indent=2).encode("utf-8"))
     if size > MAX_PARAMETER_BYTES:
@@ -381,6 +400,33 @@ def bedrock_versions() -> list[dict]:
             return versions
 
 
+# Bedrock keeps at most this many versions of a prompt (account quota).
+MAX_PROMPT_VERSIONS = 10
+
+
+def make_room_for_a_version(prompt_id: str, keep: str | None) -> None:
+    """Deletes the oldest Bedrock versions until a new one fits, never ``keep`` (the live one).
+
+    Every published version keeps its whole config in the table, so a rollback to one whose
+    Bedrock version is gone creates it again (``rollback_bedrock_version``)."""
+    numbered = sorted(int(v["version"]) for v in bedrock_versions() if str(v.get("version")).isdigit())
+    while len(numbered) >= MAX_PROMPT_VERSIONS:
+        oldest = next((n for n in numbered if str(n) != str(keep)), None)
+        if oldest is None:
+            return
+        bedrock_agent.delete_prompt(promptIdentifier=prompt_id, promptVersion=str(oldest))
+        logger.info(json.dumps({"audit": "agent-config", "action": "delete-bedrock-version", "bedrockVersion": oldest}))
+        numbered.remove(oldest)
+
+
+def rollback_bedrock_version(bedrock_version: str | None) -> str | None:
+    """The Bedrock version to reuse in a rollback, or None to create it again when it was deleted."""
+    if not bedrock_version:
+        return None
+    existing = {str(v.get("version")) for v in bedrock_versions()}
+    return bedrock_version if str(bedrock_version) in existing else None
+
+
 def check_model(model_id: str) -> None:
     """One-token call, so a model without access in the account is rejected here and not by the agent."""
     try:
@@ -509,6 +555,7 @@ def publish(
     if bedrock_version is None:
         update_bedrock_draft(config)
         meta = prompt_meta()
+        make_room_for_a_version(meta["promptId"], keep=(active or {}).get("bedrockVersion"))
         created = bedrock_agent.create_prompt_version(promptIdentifier=meta["promptId"], description=(comment or "Publicada desde la web")[:200])
         bedrock_version = str(created["version"])
 
@@ -660,7 +707,8 @@ def route(event: dict):
         old = version_view(item)
         comment = str(body.get("comment") or "").strip()[:300] or f"Vuelve a {version}"
         return create_success_response(data=publish(
-            event, validate(old["config"]), comment, bedrock_version=old.get("bedrockVersion"), rollback_of=version
+            event, validate(old["config"]), comment, bedrock_version=rollback_bedrock_version(old.get("bedrockVersion")),
+            rollback_of=version,
         ))
     if resource == f"{base}/adopt" and method == "POST":
         require(event, "agent.publish")

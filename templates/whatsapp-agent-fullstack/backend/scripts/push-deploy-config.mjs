@@ -19,8 +19,10 @@ import dotenv from 'dotenv';
 dotenv.config({ quiet: true });
 
 // Everything cdk synth reads except ENV_NAME/PROJECT_NAME (fixed in
-// bitbucket-pipelines.yml) and the AWS_* ones (stay as Bitbucket Deployment
-// variables - the pipeline needs them before it can even reach this secret).
+// bitbucket-pipelines.yml) and the AWS_* credentials and AWS_REGION (stay as
+// Bitbucket Deployment variables - the pipeline needs them before it can even
+// reach this secret). AWS_REGION_OTHER is kept here for synth; the Deployment
+// also needs it when AWS_REGION is "other" (see docs/ci.md).
 const KEYS = [
   'WHATSAPP_PHONE_NUMBER_ID',
   'WHATSAPP_BUSINESS_ACCOUNT_ID',
@@ -37,6 +39,9 @@ const KEYS = [
   'AGENT_MEMORY_MODE',
   'AGENT_RATE_LIMIT_PER_HOUR',
   'AGENT_BUSINESS_API_URL',
+  'VOICE_PROVIDER',
+  'USAGE_TIMEZONE',
+  'AWS_REGION_OTHER',
   'USERS_API_ENABLED',
   'DEVELOPER_EMAILS',
   'SSO_PROVIDERS',
@@ -70,7 +75,12 @@ for (const key of KEYS) {
 }
 
 const secretName = `${projectName}-${envName}-deploy-config`;
-const region = process.env.AWS_REGION || 'us-east-1';
+const configured = process.env.AWS_REGION || 'us-east-1';
+const region = configured === 'other' ? process.env.AWS_REGION_OTHER : configured;
+if (!region) {
+  console.error('AWS_REGION=other needs AWS_REGION_OTHER in .env - see .env.example.');
+  process.exit(1);
+}
 const awsArgs = ['--region', region];
 if (process.env.AWS_PROFILE) awsArgs.push('--profile', process.env.AWS_PROFILE);
 

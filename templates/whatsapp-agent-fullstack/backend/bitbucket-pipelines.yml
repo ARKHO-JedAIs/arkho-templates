@@ -20,6 +20,12 @@ x-install-aws-cli: &install-aws-cli |
 # the standard credential chain.
 
 x-resolve-branch-env: &resolve-branch-env |
+  # A project generated with the region "other" has AWS_REGION=other in its
+  # Deployment and the real code in AWS_REGION_OTHER (see docs/ci.md).
+  if [ "$AWS_REGION" = "other" ]; then
+    [ -n "$AWS_REGION_OTHER" ] || { echo "AWS_REGION is other: set AWS_REGION_OTHER in the Deployment." >&2; exit 1; }
+    export AWS_REGION="$AWS_REGION_OTHER"
+  fi
   case "$BITBUCKET_BRANCH" in
     develop) export ENV_NAME=dev ;;
     staging) export ENV_NAME=staging ;;

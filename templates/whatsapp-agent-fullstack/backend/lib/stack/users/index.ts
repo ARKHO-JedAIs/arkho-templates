@@ -1,5 +1,4 @@
 import { RemovalPolicy } from 'aws-cdk-lib';
-import { UserPoolGroup } from 'aws-cdk-lib/aws-cognito';
 import { Code } from 'aws-cdk-lib/aws-lambda';
 import { RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { Construct } from 'constructs';
@@ -36,13 +35,11 @@ const ROUTES = [
 /**
  * The user-management API behind the frontend's Usuarios screen: list, create
  * (Cognito emails the temporary password), edit, enable/disable, reset the
- * password and delete Cognito users, plus the `admin` role
- * group. Wired only when USERS_API_ENABLED=true.
+ * password and delete Cognito users. The `admin` role group is AccessFactory's
+ * (it exists with or without this API). Wired only when USERS_API_ENABLED=true.
  */
 export class UsersFactory extends Construct {
   public readonly usersLambda: LambdaConstruct;
-  /** The admin group (developer is AccessFactory's). */
-  public readonly groups: UserPoolGroup[] = [];
 
   constructor(scope: Construct, id: string, props: UsersFactoryProps) {
     super(scope, id);
@@ -50,14 +47,6 @@ export class UsersFactory extends Construct {
     const { params, adminGroup, layerFactory, cognitoFactory, apiFactory } = props;
     const { envName, projectName, isProd } = params;
     const userPool = cognitoFactory.cognitoConstruct.userPool;
-
-    this.groups.push(
-      new UserPoolGroup(this, 'AdminGroup', {
-        userPool,
-        groupName: adminGroup || 'admin',
-        description: 'Administrators: every screen, including Usuarios',
-      })
-    );
 
     this.usersLambda = new LambdaConstruct(this, 'AdminUsersLambda', {
       functionName: `${projectName}-${envName}-admin-users`,

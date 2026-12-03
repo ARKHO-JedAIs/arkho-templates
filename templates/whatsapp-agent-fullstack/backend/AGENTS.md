@@ -68,7 +68,12 @@ this file - do not fork content into the bootstraps.
    only once its client id and secret are set (all empty = skipped with a
    warning; partially set = synth fails). OAuth callback / logout URLs point to
    the frontend (`AUTH_CALLBACK_URLS` / `AUTH_LOGOUT_URLS`). Federated users join
-   no group automatically. No Cognito triggers are wired. The `authorizer`
+   no group automatically (no default role). The only Cognito trigger is a
+   Pre Token Generation Lambda (`src/lambda/access/pre-token`), wired only when
+   `DEVELOPER_EMAILS` is not empty: it exists solely to bootstrap developers,
+   putting a user whose email is listed in the `developer` group (also in that
+   first token) when they sign in through Entra or Google after the deploy
+   seed ran; it never touches anyone else. The `authorizer`
    receives `USER_POOL_ID` / `APP_CLIENT_ID` after the pool exists, via
    `SetupFactory` (`lib/stack/setup`), which holds post-creation cross-factory
    wiring.
@@ -95,9 +100,9 @@ this file - do not fork content into the bootstraps.
    Unit tests of the handlers: `python -m unittest discover -s test/python`.
 6. **Users** (`UsersFactory`, `lib/stack/users`) - wired only when
    `USERS_API_ENABLED=true`: one `admin-users` Lambda serving every
-   `/admin/users` route of the frontend's Usuarios screen over Cognito, plus the
-   `admin` role group. Same documented exception as WhatsApp: it
-   registers its own routes. Every successful change logs one JSON audit line
+   `/admin/users` route of the frontend's Usuarios screen over Cognito (the `admin`
+   role group belongs to `AccessFactory`, so it exists with or without this
+   API). Same documented exception as WhatsApp: it registers its own routes. Every successful change logs one JSON audit line
    (acting admin, action, target, roles; never a password); CloudTrail also
    records the Cognito `Admin*` calls.
 7. **Agent** (`AgentFactory`, `lib/stack/agent`) - wired only when
@@ -219,6 +224,8 @@ Set in `.env` (gitignored; see `.env.example`):
 - `MEDIA_RETENTION_DAYS`: days the WhatsApp media bucket keeps files (empty =
   forever; validated as a positive integer).
 - `MEDIA_URL_TTL_SECONDS`: lifetime of a presigned media URL (default 900).
+- `USAGE_TIMEZONE`: IANA time zone the usage and cost days are counted in
+  (default `America/Santiago`; validated at synth).
 - `AGENT_RUNTIME`: `agentcore`, `lambda` or `none` (unset = `none`).
 - `AGENT_MODEL_ID`: Bedrock model or inference profile id the agent uses.
 - `AGENT_BUSINESS_DESCRIPTION`: seeds the agent's base prompt (max 500).

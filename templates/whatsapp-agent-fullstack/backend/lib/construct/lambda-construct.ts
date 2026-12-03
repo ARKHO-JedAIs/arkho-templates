@@ -223,7 +223,10 @@ export class LambdaConstruct extends Construct {
     });
 
     // Create or use IAM role
-    this.role = customRole || this.createExecutionRole(functionName, additionalPolicies);
+    this.role = customRole || this.createExecutionRole(functionName, additionalPolicies, vpc !== undefined);
+    if (customRole && vpc) {
+      customRole.addManagedPolicy(ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaVPCAccessExecutionRole'));
+    }
 
     // Configure Dead Letter Queue if enabled
     let deadLetterQueueConfig;
@@ -274,12 +277,15 @@ export class LambdaConstruct extends Construct {
   /**
    * Creates an execution role for the Lambda function
    */
-  private createExecutionRole(functionName: string, additionalPolicies: PolicyStatement[]): Role {
+  private createExecutionRole(functionName: string, additionalPolicies: PolicyStatement[], inVpc: boolean): Role {
     const role = new Role(this, 'ExecutionRole', {
       roleName: iamRoleName(functionName),
       assumedBy: new ServicePrincipal('lambda.amazonaws.com'),
       managedPolicies: [
-        ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaBasicExecutionRole')
+        ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaBasicExecutionRole'),
+        // In a VPC, Lambda creates the function's network interfaces with this role:
+        // CDK adds it only to the roles it creates itself, not to a role passed in.
+        ...(inVpc ? [ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaVPCAccessExecutionRole')] : []),
       ]
     });
 

@@ -67,6 +67,8 @@ export interface WhatsAppConfig {
   mediaRetentionDays?: number;
   /** MEDIA_URL_TTL_SECONDS: how long a presigned media URL works (default 900). */
   mediaUrlTtlSeconds?: number;
+  /** USAGE_TIMEZONE: IANA time zone the usage days are counted in (default America/Santiago). */
+  usageTimezone?: string;
 }
 
 export const AGENT_RUNTIMES = ['agentcore', 'lambda', 'none'] as const;
@@ -345,6 +347,17 @@ export function loadEnvironment(): AppConfig {
       process.exit(1);
     }
     whatsapp.mediaUrlTtlSeconds = Number(mediaUrlTtlSeconds);
+  }
+
+  const usageTimezone = optionalEnv('USAGE_TIMEZONE');
+  if (usageTimezone !== undefined) {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: usageTimezone });
+    } catch {
+      console.error('Error: USAGE_TIMEZONE must be an IANA time zone name, e.g. America/Santiago');
+      process.exit(1);
+    }
+    whatsapp.usageTimezone = usageTimezone;
   }
 
   const usersApiEnabled = process.env.USERS_API_ENABLED?.trim() === 'true';

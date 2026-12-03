@@ -8,8 +8,11 @@ retrieve long-term records from the namespaces the Memory strategies write.
 import json
 import logging
 import re
+from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from typing import Any, Optional
 
+import boto3
 from bedrock_agentcore.memory.integrations.strands.bedrock_converter import AgentCoreMemoryConverter
 from bedrock_agentcore.memory.integrations.strands.config import AgentCoreMemoryConfig, RetrievalConfig
 from bedrock_agentcore.memory.integrations.strands.session_manager import AgentCoreMemorySessionManager
@@ -20,6 +23,11 @@ from .config import MEMORY_FACTS, MEMORY_FACTS_SUMMARIES, RuntimeConfig
 logger = logging.getLogger(__name__)
 
 _EXCLUDED_CONTENT_KEYS = ("toolUse", "toolResult", "reasoningContent")
+# A turn's start is taken a little early: the Memory service stamps events with
+# its own clock, and a turn that failed must lose every event it wrote.
+TURN_CLOCK_SKEW = timedelta(seconds=2)
+# A session is one customer for one day: a few pages at most.
+MAX_EVENT_PAGES = 20
 _INVALID_ID_CHARS = re.compile(r"[^a-zA-Z0-9_/-]")
 MAX_ID_CHARS = 100
 
@@ -101,6 +109,60 @@ def retrieval_config(config: RuntimeConfig) -> dict[str, RetrievalConfig] | None
     if config.memory_mode == MEMORY_FACTS_SUMMARIES:
         namespaces[config.summaries_namespace] = RetrievalConfig(top_k=3, relevance_score=0.3)
     return namespaces
+
+
+def turn_start() -> datetime:
+    """When a turn begins, for ``forget_events_since`` (UTC, with the clock skew margin)."""
+    return datetime.now(timezone.utc) - TURN_CLOCK_SKEW
+
+
+@lru_cache(maxsize=1)
+def _agentcore_client(region: str):
+    return boto3.client("bedrock-agentcore", region_name=region)
+
+
+def forget_events_since(session_manager, since: datetime, region: str) -> int:
+    """Deletes the session's events written at or after ``since``; how many it deleted.
+
+    A turn that fails after the model started has already stored the user's
+    message (and maybe part of the answer). Left there, the next turn reads a
+    question that was never answered followed by the new one, merged into a
+    single user message, and the agent answers both. Deleting them leaves the
+    history as if the failed turn never happened. Best effort: a failure here
+    is logged and never reaches the customer.
+    """
+    memory_config = getattr(session_manager, "config", None)
+    if memory_config is None:
+        return 0
+    ids = {
+        "memoryId": memory_config.memory_id,
+        "actorId": memory_config.actor_id,
+        "sessionId": memory_config.session_id,
+    }
+    client = _agentcore_client(region)
+    to_delete: list[str] = []
+    next_token = None
+    try:
+        for _ in range(MAX_EVENT_PAGES):
+            response = client.list_events(**ids, includePayloads=False, **({"nextToken": next_token} if next_token else {}))
+            for event in response.get("events", []):
+                stamp = event.get("eventTimestamp")
+                if isinstance(stamp, datetime) and stamp >= since and event.get("eventId"):
+                    to_delete.append(event["eventId"])
+            next_token = response.get("nextToken")
+            if not next_token:
+                break
+    except Exception:  # noqa: BLE001
+        logger.exception("Could not list the events of a failed turn")
+        return 0
+    deleted = 0
+    for event_id in to_delete:
+        try:
+            client.delete_event(**ids, eventId=event_id)
+            deleted += 1
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not delete an event of a failed turn")
+    return deleted
 
 
 def build_session_manager(config: RuntimeConfig, actor_id: str, session_id: str):

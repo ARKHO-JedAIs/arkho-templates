@@ -23,6 +23,7 @@ so SQS retries the job; after two attempts it lands in the dead-letter queue.
 """
 import json
 import os
+import re
 import time
 from traceback import format_exc
 
@@ -38,6 +39,11 @@ AGENT_RUNTIME_ARN = os.environ.get("AGENT_RUNTIME_ARN", "")
 AGENT_FUNCTION_NAME = os.environ.get("AGENT_FUNCTION_NAME", "")
 # AgentCore's DEFAULT endpoint always serves the latest runtime version.
 QUALIFIER = "DEFAULT"
+# The agent build the runtime serves (its image tag). A live AgentCore session keeps
+# running the code it started with, for hours, so the runtime session carries the build
+# and a new build opens a new one. The memory keeps the job's own session id, so the
+# conversation goes on.
+AGENT_IMAGE_TAG = os.environ.get("AGENT_IMAGE_TAG", "")
 CHANNEL = "whatsapp"
 # blocked_category of an agent switched off in its prompt parameter.
 AGENT_DISABLED = "agent_disabled"
@@ -47,6 +53,12 @@ AGENT_DISABLED = "agent_disabled"
 OFFENSE_CATEGORIES = frozenset(
     {"prompt_injection", "sexual", "sexual_minors", "harassment_hate", "violence_threats", "output_leak"}
 )
+
+# WhatsApp rejects a text over 4096 characters; a little margin under it.
+MAX_TEXT_CHARS = 4000
+# What an agent that does not remember between messages may still be told: what it
+# never took part in. Its own earlier answers and the customer's earlier messages stay out.
+CONTEXT_WITHOUT_HISTORY = ("template", "team", "auto_reply")
 
 # Below the worker's own timeout (150 s), so a stuck agent ends as a handoff
 # instead of a Lambda timeout that SQS would retry.
@@ -91,26 +103,63 @@ def _parse(raw: bytes | str) -> dict:
     return result
 
 
+def recent_activity_for(job: dict) -> list[dict]:
+    """What the customer saw since the agent's last answer, read from the inbox.
+
+    Templates (sent from the web or by the system), what a person of the team
+    wrote and what the customer wrote meanwhile never pass through the agent,
+    so a reply to them would reach it without context. They are already
+    stored, so they are read here, before the message being answered (its own
+    date bounds the query, so later messages still queued are not taken).
+    The memory setting decides how much the agent may know: nothing when it
+    keeps no memory, only what it never took part in when each message starts
+    clean. Best effort: without them the turn still runs.
+    """
+    if job.get("memory", True) is False:
+        return []
+    try:
+        mode = agent.agent_settings.read()["memory"]["mode"]
+        if mode == agent.agent_settings.MEMORY_OFF:
+            return []
+        key = store.find_message_key(job["message_id"]) if job.get("message_id") else None
+        before = key["date"] if key else store.now_iso()
+        activity = agent.recent_activity(store.list_messages(job["phone"], before))
+        if mode == agent.agent_settings.MEMORY_EACH_MESSAGE:
+            activity = [item for item in activity if item["from"] in CONTEXT_WITHOUT_HISTORY]
+        return activity
+    except Exception:  # noqa: BLE001
+        logger.error("Could not read the recent activity of %s", job["phone"][-4:])
+        logger.error(format_exc())
+        return []
+
+
+def runtime_session_id(session_id: str) -> str:
+    """The AgentCore session of this job: its session for the running agent build (at most 256)."""
+    build = re.sub(r"[^A-Za-z0-9]", "", AGENT_IMAGE_TAG)[-12:]
+    return f"{session_id}-{build}" if build else session_id
+
+
 def invoke_agent(job: dict) -> dict:
-    payload = json.dumps(
-        {
-            "prompt": job.get("text", ""),
-            "actor_id": job.get("actor_id") or agent.actor_id(job["phone"]),
-            "session_id": job["session_id"],
-            "memory": job.get("memory", True) is not False,
-            "channel": CHANNEL,
-            "user_name": job.get("user_name", ""),
-            # Not part of the memory identity (actor_id is a hash): only the
-            # agent's handoff tool uses it, to find the conversation.
-            "phone": job["phone"],
-        },
-        ensure_ascii=False,
-    ).encode("utf-8")
+    body = {
+        "prompt": job.get("text", ""),
+        "actor_id": job.get("actor_id") or agent.actor_id(job["phone"]),
+        "session_id": job["session_id"],
+        "memory": job.get("memory", True) is not False,
+        "channel": CHANNEL,
+        "user_name": job.get("user_name", ""),
+        # Not part of the memory identity (actor_id is a hash): only the
+        # agent's handoff tool uses it, to find the conversation.
+        "phone": job["phone"],
+    }
+    activity = recent_activity_for(job)
+    if activity:
+        body["recent_activity"] = activity
+    payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
     if AGENT_RUNTIME_ARN:
         response = _client("bedrock-agentcore", AGENTCORE_READ_TIMEOUT).invoke_agent_runtime(
             agentRuntimeArn=AGENT_RUNTIME_ARN,
             qualifier=QUALIFIER,
-            runtimeSessionId=job["session_id"],
+            runtimeSessionId=runtime_session_id(job["session_id"]),
             contentType="application/json",
             accept="application/json",
             payload=payload,
@@ -129,24 +178,45 @@ def invoke_agent(job: dict) -> dict:
     raise AgentFailed("Neither AGENT_RUNTIME_ARN nor AGENT_FUNCTION_NAME is set")
 
 
+def split_message(text: str, limit: int = MAX_TEXT_CHARS) -> list[str]:
+    """``text`` in pieces WhatsApp accepts (its text limit is 4096), cut between
+    paragraphs, then lines, then words, so no piece breaks a line in two."""
+    text = text.strip()
+    if len(text) <= limit:
+        return [text] if text else []
+    pieces: list[str] = []
+    rest = text
+    while len(rest) > limit:
+        window = rest[: limit + 1]
+        cut = next((window.rfind(sep) for sep in ("\n\n", "\n", " ") if window.rfind(sep) > limit // 2), limit)
+        pieces.append(rest[:cut].rstrip())
+        # Only the break is dropped: an indented line keeps its indentation in the next piece.
+        rest = rest[cut:].lstrip("\n") if rest[cut] == "\n" else rest[cut:].lstrip()
+    if rest:
+        pieces.append(rest)
+    return pieces
+
+
 def send_reply(job: dict, text: str, sent_by: str = agent.SENT_BY_AGENT) -> None:
+    """Sends the text, in several messages when it is longer than WhatsApp accepts."""
     phone = job["phone"]
-    message_id = messaging.send_text(phone, text, job.get("origination_phone_number_id") or None)
-    # The reply already reached the customer: a failure from here on is only logged.
-    try:
-        sent = store.save_message(
-            phone,
-            store.OUTBOUND,
-            "text",
-            text,
-            message_id=message_id,
-            sent_by=sent_by,
-            status="sent",
-        )
-        realtime.announce_message(realtime.MESSAGE_SENT, sent, store.touch_conversation(sent))
-    except Exception:  # noqa: BLE001
-        logger.error("Reply to %s sent but not stored", phone[-4:])
-        logger.error(format_exc())
+    for piece in split_message(text):
+        message_id = messaging.send_text(phone, piece, job.get("origination_phone_number_id") or None)
+        # That piece already reached the customer: a failure storing it is only logged.
+        try:
+            sent = store.save_message(
+                phone,
+                store.OUTBOUND,
+                "text",
+                piece,
+                message_id=message_id,
+                sent_by=sent_by,
+                status="sent",
+            )
+            realtime.announce_message(realtime.MESSAGE_SENT, sent, store.touch_conversation(sent))
+        except Exception:  # noqa: BLE001
+            logger.error("Reply to %s sent but not stored", phone[-4:])
+            logger.error(format_exc())
 
 
 def transcribe_audio(job: dict) -> str:

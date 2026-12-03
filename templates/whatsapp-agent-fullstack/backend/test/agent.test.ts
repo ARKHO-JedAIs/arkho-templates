@@ -91,6 +91,9 @@ describe('AgentFactory', () => {
       const actions = statementsOf(template, 'AgentFactoryConfigApi').flatMap((s) => [].concat(s.Action));
       expect(actions).toContain('ssm:PutParameter');
       expect(actions).toEqual(expect.arrayContaining(['bedrock:CreatePrompt', 'bedrock:UpdatePrompt', 'bedrock:CreatePromptVersion', 'bedrock:ListInferenceProfiles']));
+      const managePrompts = statementsOf(template, 'AgentFactoryConfigApi').find((s) => s.Sid === 'ManagePrompts');
+      expect([].concat(managePrompts?.Action)).toContain('bedrock:DeletePrompt');
+      expect(JSON.stringify(managePrompts?.Resource)).toContain(':prompt/');
     });
 
     it('seeds the prompt parameter once, as the JSON the agent reads', () => {
@@ -293,6 +296,32 @@ describe('AgentFactory', () => {
         'UserPreferenceMemoryStrategy',
         'SummaryMemoryStrategy',
       ]);
+    });
+
+    it('gives the worker the image tag, so a new build opens new runtime sessions', () => {
+      agentcore().hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: `${PREFIX}-whatsapp-agent-worker`,
+        Environment: { Variables: Match.objectLike({ AGENT_RUNTIME_ARN: Match.anyValue(), AGENT_IMAGE_TAG: Match.anyValue() }) },
+      });
+    });
+
+    it('lets the agent list and delete the events of a failed turn, only on its memory', () => {
+      const memoryStatements = (template: Template, prefix: string) =>
+        statementsOf(template, prefix).filter((s) => actionsOf([s]).includes('bedrock-agentcore:DeleteEvent'));
+      for (const [template, prefix] of [
+        [agentcore(), 'AgentFactoryRuntime'],
+        [lambdaVariant(), 'AgentFactoryAgentFunction'],
+      ] as const) {
+        const granted = actionsOf(statementsOf(template, prefix));
+        expect(granted).toContain('bedrock-agentcore:ListEvents');
+        expect(granted).toContain('bedrock-agentcore:DeleteEvent');
+        const statements = memoryStatements(template, prefix);
+        expect(statements.length).toBeGreaterThan(0);
+        for (const statement of statements) {
+          expect(JSON.stringify(statement.Resource)).toContain('Memory');
+          expect(JSON.stringify(statement.Resource)).not.toBe('"*"');
+        }
+      }
     });
 
     it('off creates no memory and no memory permission', () => {

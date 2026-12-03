@@ -1,10 +1,25 @@
 import { describe, it, expect } from 'vitest';
-import { Match } from 'aws-cdk-lib/assertions';
-import { getTemplate, TEST_PARAMS } from './helpers/setup';
+import * as cdk from 'aws-cdk-lib';
+import { Match, Template } from 'aws-cdk-lib/assertions';
+import { MainStack } from '../lib/stack/main-stack';
+import { getTemplate, TEST_ENV, TEST_PARAMS, TEST_WHATSAPP } from './helpers/setup';
+import type { WhatsAppConfig } from '../lib/stack/shared/util/env-config';
 
 // Resource names follow the ${projectName}-${envName}-<name> convention, so
 // derive the prefix from the test params instead of hardcoding it.
 const PREFIX = `${TEST_PARAMS.projectName}-${TEST_PARAMS.envName}`;
+
+function templateWith(extra: { developerEmails?: string[]; whatsapp?: Partial<WhatsAppConfig> }): Template {
+  const app = new cdk.App();
+  const stack = new MainStack(app, 'ExtraStack', {
+    env: TEST_ENV,
+    params: TEST_PARAMS,
+    cognito: { domainPrefix: undefined, entraId: { enabled: false }, emailMfa: { enabled: false } },
+    whatsapp: { ...TEST_WHATSAPP, ...extra.whatsapp },
+    developerEmails: extra.developerEmails,
+  });
+  return Template.fromStack(stack);
+}
 
 describe('MainStack', () => {
   it('provisions no usage-stats table and no templates bucket', () => {
@@ -157,5 +172,46 @@ describe('MainStack', () => {
         Environment: { Variables: Match.objectLike({ WHATSAPP_USAGE_TABLE_NAME: Match.anyValue() }) },
       });
     }
+  });
+
+  it('creates the admin group even when the Users API is off', () => {
+    getTemplate().resourcePropertiesCountIs('AWS::Cognito::UserPoolGroup', { GroupName: 'admin' }, 1);
+  });
+
+  it('wires no Cognito trigger unless DEVELOPER_EMAILS lists someone', () => {
+    const template = getTemplate();
+    template.resourcePropertiesCountIs('AWS::Lambda::Function', { FunctionName: `${PREFIX}-pre-token` }, 0);
+    template.hasResourceProperties('AWS::Cognito::UserPool', { LambdaConfig: Match.absent() });
+  });
+
+  it('bootstraps the developers with a pre-token trigger that can only add users to a group', () => {
+    const template = templateWith({ developerEmails: ['dev@example.com', 'boss@example.com'] });
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: `${PREFIX}-pre-token`,
+      Environment: { Variables: { DEVELOPER_EMAILS: 'dev@example.com,boss@example.com' } },
+    });
+    template.hasResourceProperties('AWS::Cognito::UserPool', {
+      LambdaConfig: { PreTokenGeneration: Match.anyValue() },
+    });
+    template.hasResourceProperties('AWS::IAM::Policy', {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({ Action: 'cognito-idp:AdminAddUserToGroup', Effect: 'Allow' }),
+        ]),
+      },
+    });
+  });
+
+  it('counts the usage days in USAGE_TIMEZONE, America/Santiago by default', () => {
+    for (const name of ['usage-metrics', 'ws-handler', 'send-message', 'send-template']) {
+      getTemplate().hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: `${PREFIX}-whatsapp-${name}`,
+        Environment: { Variables: Match.objectLike({ USAGE_TIMEZONE: 'America/Santiago' }) },
+      });
+    }
+    templateWith({ whatsapp: { usageTimezone: 'Europe/Madrid' } }).hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: `${PREFIX}-whatsapp-usage-metrics`,
+      Environment: { Variables: Match.objectLike({ USAGE_TIMEZONE: 'Europe/Madrid' }) },
+    });
   });
 });

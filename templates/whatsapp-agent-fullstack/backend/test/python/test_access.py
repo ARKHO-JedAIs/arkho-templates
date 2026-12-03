@@ -230,6 +230,68 @@ class AdminUsersRolesTest(unittest.TestCase):
         self.cognito.admin_user_global_sign_out.assert_called_once()
 
 
+    def test_a_role_created_moments_ago_can_be_assigned_despite_the_cache(self):
+        self.assertEqual(access.custom_roles(), [])
+        table = mock.MagicMock()
+        table.get_item.return_value = {}
+        table.scan.return_value = {"Items": [{"PK": "ROLE#ventas", "SK": "META", "name": "Ventas"}]}
+        with mock.patch.object(access, "_access_table", return_value=table):
+            response = self.call("PATCH", "/admin/users/{username}", "ana@x", {"roles": ["ventas"]})
+            offered = [role["id"] for role in users_support.data(self.call("GET", "/admin/roles"))]
+        self.assertEqual(response["statusCode"], 204)
+        self.assertIn("ventas", offered)
+        self.cognito.admin_add_user_to_group.assert_called_once_with(UserPoolId="pool", Username="ana@x", GroupName="ventas")
+
+
+class PreTokenTest(unittest.TestCase):
+    def setUp(self):
+        self.cognito = mock.MagicMock()
+        sys.modules.setdefault("boto3", types.ModuleType("boto3"))
+        with mock.patch.object(sys.modules["boto3"], "client", mock.MagicMock(return_value=self.cognito), create=True):
+            self.module = load(
+                ROOT / "src" / "lambda" / "access" / "pre-token" / "index.py",
+                "pre_token",
+                {"DEVELOPER_EMAILS": "dev@x.com, Boss@x.com"},
+            )
+
+    def event(self, email, groups):
+        return {
+            "userPoolId": "pool",
+            "userName": "EntraID_abc",
+            "request": {"userAttributes": {"email": email}, "groupConfiguration": {"groupsToOverride": groups}},
+            "response": {},
+        }
+
+    def test_a_developer_email_without_the_group_joins_it_in_this_token(self):
+        result = self.module.handler(self.event("DEV@x.com", ["us-east-1_pool_EntraID"]), None)
+        self.cognito.admin_add_user_to_group.assert_called_once_with(
+            UserPoolId="pool", Username="EntraID_abc", GroupName="developer"
+        )
+        self.assertEqual(
+            result["response"]["claimsOverrideDetails"]["groupOverrideDetails"]["groupsToOverride"],
+            ["us-east-1_pool_EntraID", "developer"],
+        )
+
+    def test_a_developer_already_in_the_group_passes_unchanged(self):
+        result = self.module.handler(self.event("dev@x.com", ["developer"]), None)
+        self.cognito.admin_add_user_to_group.assert_not_called()
+        self.assertEqual(result["response"], {})
+
+    def test_any_other_user_gets_no_role(self):
+        result = self.module.handler(self.event("ana@x.com", []), None)
+        self.cognito.admin_add_user_to_group.assert_not_called()
+        self.assertEqual(result["response"], {})
+
+    def test_a_cognito_failure_never_blocks_the_sign_in(self):
+        self.cognito.admin_add_user_to_group.side_effect = RuntimeError("throttled")
+        result = self.module.handler(self.event("dev@x.com", []), None)
+        self.assertEqual(result["response"]["claimsOverrideDetails"]["groupOverrideDetails"]["groupsToOverride"], ["developer"])
+
+    def test_a_malformed_event_passes_unchanged(self):
+        event = {"request": None}
+        self.assertEqual(self.module.handler(event, None), event)
+
+
 class RealtimeAuthorizerTest(unittest.TestCase):
     def setUp(self):
         access.clear_cache()

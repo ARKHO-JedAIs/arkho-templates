@@ -49,7 +49,7 @@ export class MainStack extends cdk.Stack {
 
     const lambdaFactory = new LambdaFactory(this, 'LambdaFactory', { params, layerFactory });
 
-    const cognitoFactory = new CognitoFactory(this, 'CognitoFactory', { params, cognito });
+    const cognitoFactory = new CognitoFactory(this, 'CognitoFactory', { params, cognito, developerEmails });
 
     const apiFactory = new ApiFactory(this, 'ApiFactory', { params, lambdaFactory });
 
@@ -65,6 +65,7 @@ export class MainStack extends cdk.Stack {
       cognitoFactory,
       apiFactory,
       developerEmails,
+      adminGroup: whatsapp.adminGroup,
       voiceProvider: agent?.voiceProvider,
     });
 
@@ -83,6 +84,7 @@ export class MainStack extends cdk.Stack {
         agent,
         adminGroup: whatsapp.adminGroup,
         whatsappFactory,
+        timezone: whatsapp.usageTimezone,
         configApi: { layerFactory, apiFactory, access: accessFactory },
       });
     }
@@ -96,7 +98,6 @@ export class MainStack extends cdk.Stack {
         apiFactory,
       });
       accessFactory.grantRead(usersFactory.usersLambda.function);
-      accessFactory.seedAfter(...usersFactory.groups);
     }
 
     cdk.Tags.of(this).add('Project', projectName);

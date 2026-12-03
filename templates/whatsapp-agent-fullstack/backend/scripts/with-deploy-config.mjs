@@ -20,9 +20,11 @@ if (command.length === 0) {
   process.exit(1);
 }
 
-const { ENV_NAME, PROJECT_NAME, AWS_REGION } = process.env;
+const { ENV_NAME, PROJECT_NAME } = process.env;
+// A project generated with the region "other" keeps the real code in AWS_REGION_OTHER.
+const AWS_REGION = process.env.AWS_REGION === 'other' ? process.env.AWS_REGION_OTHER : process.env.AWS_REGION;
 if (!ENV_NAME || !PROJECT_NAME || !AWS_REGION) {
-  console.error('ENV_NAME, PROJECT_NAME and AWS_REGION must already be set.');
+  console.error('ENV_NAME, PROJECT_NAME and AWS_REGION (or AWS_REGION_OTHER when it is "other") must already be set.');
   process.exit(1);
 }
 
@@ -47,6 +49,6 @@ const config = JSON.parse(json);
 
 const result = spawnSync(command[0], command.slice(1), {
   stdio: 'inherit',
-  env: { ...process.env, ...config },
+  env: { ...process.env, ...config, AWS_REGION },
 });
 process.exit(result.status ?? 1);

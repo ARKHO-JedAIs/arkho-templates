@@ -1,7 +1,11 @@
-import { Stack } from 'aws-cdk-lib';
+import { Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
+import * as iam from 'aws-cdk-lib/aws-iam';
+import { Code } from 'aws-cdk-lib/aws-lambda';
+import { RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { AccountRecovery, FeaturePlan, Mfa, OAuthScope, UserPoolEmail } from 'aws-cdk-lib/aws-cognito';
 import { CognitoConstruct } from '../../construct/cognito-construct';
+import { LambdaConstruct } from '../../construct/lambda-construct';
 import { capitalizeFirstLetter } from '../shared/util/capitalize';
 import {
   CognitoConfig,
@@ -9,10 +13,13 @@ import {
   DEFAULT_AUTH_LOGOUT_URLS,
   ParamsConfig,
 } from '../shared/util/env-config';
+import { PYTHON_RUNTIME } from '../shared/util/runtime';
 
 export interface CognitoFactoryProps {
   params: ParamsConfig;
   cognito: CognitoConfig;
+  /** DEVELOPER_EMAILS: users the pre-token trigger puts in the developer group at sign-in. */
+  developerEmails?: string[];
 }
 
 /**
@@ -22,18 +29,48 @@ export interface CognitoFactoryProps {
  * federates to Microsoft Entra ID (OIDC) and Google. Self sign-up is off:
  * accounts are created by an administrator (Usuarios screen or the AWS CLI),
  * and a federated user gets an account on first sign-in with no role
- * group, so no access until an admin assigns one.
+ * group, so no access until an admin assigns one. The only exception is the
+ * DEVELOPER_EMAILS users: a pre-token trigger (src/lambda/access/pre-token,
+ * wired only when that list is not empty) puts them in the developer group on
+ * their first sign-in, already in that token, so a project that only has SSO
+ * users always has someone who can assign roles.
  */
 export class CognitoFactory extends Construct {
   public readonly cognitoConstruct: CognitoConstruct;
+  public readonly preTokenLambda?: LambdaConstruct;
 
   constructor(scope: Construct, id: string, props: CognitoFactoryProps) {
     super(scope, id);
 
-    const { params, cognito } = props;
+    const { params, cognito, developerEmails = [] } = props;
     const { envName, projectName } = params;
     const { emailMfa } = cognito;
     const appName = capitalizeFirstLetter(projectName);
+    const { account, region, partition } = Stack.of(this);
+
+    if (developerEmails.length > 0) {
+      this.preTokenLambda = new LambdaConstruct(this, 'PreTokenLambda', {
+        functionName: `${projectName}-${envName}-pre-token`,
+        description: 'Cognito pre-token trigger: DEVELOPER_EMAILS users join the developer group',
+        code: Code.fromAsset('src/lambda/access/pre-token'),
+        handler: 'index.handler',
+        runtime: PYTHON_RUNTIME,
+        timeout: Duration.seconds(5),
+        environment: { DEVELOPER_EMAILS: developerEmails.join(',') },
+        logging: {
+          logRetention: RetentionDays.ONE_MONTH,
+          removalPolicy: params.isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
+        },
+      });
+      // The pool's ARN would make the pool and its own trigger depend on each
+      // other, so the grant names the pools of this account and region.
+      this.preTokenLambda.function.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ['cognito-idp:AdminAddUserToGroup'],
+          resources: [`arn:${partition}:cognito-idp:${region}:${account}:userpool/*`],
+        })
+      );
+    }
 
     this.cognitoConstruct = new CognitoConstruct(this, 'UserAuth', {
       params,
@@ -108,6 +145,7 @@ export class CognitoFactory extends Construct {
           logoutUrls: cognito.logoutUrls ?? DEFAULT_AUTH_LOGOUT_URLS,
         },
       },
+      ...(this.preTokenLambda && { lambdaTriggers: { preTokenGeneration: this.preTokenLambda.function } }),
       entraId: cognito.entraId,
       google: cognito.google,
       domainPrefix: cognito.domainPrefix,

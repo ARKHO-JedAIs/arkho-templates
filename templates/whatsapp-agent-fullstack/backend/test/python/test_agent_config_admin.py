@@ -46,6 +46,11 @@ _deserializer = TypeDeserializer()
 def plain(typed: dict) -> dict:
     return {key: _deserializer.deserialize(value) for key, value in typed.items()}
 
+
+# The template engine reads a literal pair of braces around a name as a token: build it from two halves.
+def variable(name):
+    return "{" + "{" + name + "}" + "}"
+
 
 class FakeTable:
     """The few DynamoDB calls the function makes, on a dict keyed by (config_id, version)."""
@@ -129,9 +134,15 @@ class FakePrompts:
         self.draft = {"variants": variants, "defaultVariant": defaultVariant}
 
     def create_prompt_version(self, promptIdentifier, description=""):
-        version = str(len(self.versions) + 1)
+        if len(self.versions) >= 10:
+            raise RuntimeError("The limit for max-number-versions-per-prompt is 10")
+        self.created = getattr(self, "created", 0) + 1
+        version = str(self.created)
         self.versions[version] = {**self.draft, "description": description}
         return {"version": version}
+
+    def delete_prompt(self, promptIdentifier, promptVersion):
+        del self.versions[promptVersion]
 
     def get_prompt(self, promptIdentifier, promptVersion=None):
         return self.versions[promptVersion] if promptVersion else self.draft
@@ -231,14 +242,33 @@ class AgentConfigAdminTest(unittest.TestCase):
         self.assertIsNone(data["consoleDraft"])
 
     def test_variables_need_values_and_reach_bedrock_and_the_agent(self):
-        text = "Un pedido está atrasado si pasaron más de {{tolerancia_atraso}} minutos de su hora comprometida. " * 2
+        text = ("Atiende dentro del plazo si pasaron menos de " + variable("plazo_respuesta") + " minutos desde el aviso. ") * 2
         status, _ = self.call("PUT", "/admin/agent/config/draft", {"config": self.config(instructions=text)})
         self.assertEqual(status, 422)
-        status, _ = self.publish(instructions=text, parameters={"tolerancia_atraso": "15"})
+        status, _ = self.publish(instructions=text, parameters={"plazo_respuesta": "15"})
         self.assertEqual(status, 200)
         names = [v["name"] for v in self.prompts.versions["1"]["variants"][0]["templateConfiguration"]["chat"]["inputVariables"]]
-        self.assertEqual(names, ["tolerancia_atraso", "pregunta"])
-        self.assertEqual(json.loads(self.ssm.value)["parameters"], {"tolerancia_atraso": "15"})
+        self.assertEqual(names, ["plazo_respuesta", "pregunta"])
+        self.assertEqual(json.loads(self.ssm.value)["parameters"], {"plazo_respuesta": "15"})
+
+    def test_unused_parameters_are_kept_as_a_catalog_but_never_reach_bedrock(self):
+        text = ("Atiende dentro del plazo si pasaron menos de " + variable("plazo_respuesta") + " minutos desde el aviso. ") * 2
+        params = {"plazo_respuesta": "15", "horario": "08:00 a 18:00", "vacio": "  "}
+        status, _ = self.publish(instructions=text, parameters=params)
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            json.loads(self.ssm.value)["parameters"], {"plazo_respuesta": "15", "horario": "08:00 a 18:00"}
+        )
+        names = [v["name"] for v in self.prompts.versions["1"]["variants"][0]["templateConfiguration"]["chat"]["inputVariables"]]
+        self.assertEqual(names, ["plazo_respuesta", "pregunta"])
+
+    def test_a_bad_catalog_parameter_is_rejected(self):
+        for params in ({"1malo": "x"}, {"pregunta": "x"}, {"largo": "x" * 201}):
+            status, _ = self.call("PUT", "/admin/agent/config/draft", {"config": self.config(parameters=params)})
+            self.assertEqual(status, 422, params)
+        many = {f"p{i}": "x" for i in range(31)}
+        status, _ = self.call("PUT", "/admin/agent/config/draft", {"config": self.config(parameters=many)})
+        self.assertEqual(status, 422)
 
     def test_changing_the_model_needs_agent_model_and_checks_access(self):
         with mock.patch.object(access, "has", side_effect=lambda groups, p: p in ("agent.edit", "agent.publish")):
@@ -272,6 +302,18 @@ class AgentConfigAdminTest(unittest.TestCase):
         self.assertEqual([item["version"] for item in history["versions"]], ["v0003", "v0002", "v0001"])
         _, one = self.call("GET", "/admin/agent/config/versions/{version}", version="v0002")
         self.assertEqual(one["config"]["greeting"], "Dos")
+
+    def test_the_eleventh_publish_frees_the_oldest_bedrock_version(self):
+        # Bedrock keeps at most 10 versions of a prompt: the oldest goes, never the live one.
+        for n in range(11):
+            status, _ = self.publish(greeting=f"Saludo {n}")
+            self.assertEqual(status, 200)
+        self.assertEqual(sorted(self.prompts.versions, key=int), [str(n) for n in range(2, 12)])
+        # A rollback to v0001, whose Bedrock version is gone, creates it again from the table.
+        status, version = self.call("POST", "/admin/agent/config/rollback", {"version": "v0001"})
+        self.assertEqual(status, 200)
+        self.assertEqual(version["bedrockVersion"], "12")
+        self.assertEqual(json.loads(self.ssm.value)["greeting"], "Saludo 0")
 
     def test_console_edits_are_shown_and_console_versions_can_be_adopted(self):
         self.publish()

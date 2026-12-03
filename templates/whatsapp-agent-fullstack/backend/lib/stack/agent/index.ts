@@ -12,7 +12,7 @@ import { AgentCoreMemoryConstruct } from '../../construct/agentcore-memory-const
 import { agentCoreName, AgentCoreRuntimeConstruct } from '../../construct/agentcore-runtime-construct';
 import { SsmParametersConstruct } from '../../construct/ssm-parameters-construct';
 import { AgentConfig, AgentMemoryMode, DEFAULT_AGENT_RATE_LIMIT_PER_HOUR, ParamsConfig } from '../shared/util/env-config';
-import { PUBLISH_EVENT_FIELD, WhatsAppFactory } from '../whatsapp';
+import { DEFAULT_USAGE_TIMEZONE, PUBLISH_EVENT_FIELD, WhatsAppFactory } from '../whatsapp';
 import { AccessFactory } from '../access';
 import { ApiFactory } from '../api';
 import { LayerFactory } from '../layer';
@@ -24,6 +24,8 @@ export interface AgentFactoryProps {
   /** WHATSAPP_ADMIN_GROUP; empty when every signed-in user may use WhatsApp. */
   adminGroup: string;
   whatsappFactory: WhatsAppFactory;
+  /** USAGE_TIMEZONE: the zone the agent reads dates in, the same one Uso y costos groups days by. */
+  timezone?: string;
   /** Set together, the prompt manager API (AgentConfigApi) is wired. */
   configApi?: { layerFactory: LayerFactory; apiFactory: ApiFactory; access: AccessFactory };
 }
@@ -37,7 +39,6 @@ const PROMPT_KEY = 'agentPrompt';
 const SETTINGS_KEY = 'agentSettings';
 const VOICE_KEY = 'voiceSettings';
 const DEFAULT_MEMORY_WINDOW_MINUTES = 60;
-const DEFAULT_TIMEZONE = 'America/Santiago';
 const MODEL_MAX_TOKENS = 1024;
 const MODEL_TEMPERATURE = 0.3;
 const MAX_TOOL_ITERATIONS = 5;
@@ -105,7 +106,11 @@ function memoryStrategies(mode: AgentMemoryMode): agentcore.IMemoryStrategy[] {
  * The base prompt the agent starts from, in Spanish: the customers write in
  * Spanish and the admins edit it from Parameter Store.
  */
-export function initialPrompt(businessName: string, businessDescription: string): Record<string, unknown> {
+export function initialPrompt(
+  businessName: string,
+  businessDescription: string,
+  timezone: string = DEFAULT_USAGE_TIMEZONE
+): Record<string, unknown> {
   const about = businessDescription.trim();
   const basePrompt = [
     `Eres el asistente virtual de ${businessName} en WhatsApp.`,
@@ -123,7 +128,7 @@ export function initialPrompt(businessName: string, businessDescription: string)
     greeting: `¡Hola! Soy el asistente virtual de ${businessName}. ¿En qué te puedo ayudar?`,
     refusal: `Solo puedo ayudarte con consultas sobre ${businessName}. ¿Hay algo en lo que te pueda ayudar?`,
     handoffMessage: 'Te comunico con una persona del equipo. Te responderemos a la brevedad.',
-    timezone: DEFAULT_TIMEZONE,
+    timezone,
   };
 }
 
@@ -167,7 +172,7 @@ export class AgentFactory extends Construct {
           key: PROMPT_KEY,
           parameterName: `/${prefix}-agent-prompt`,
           simpleName: false,
-          stringValue: JSON.stringify(initialPrompt(projectName, agent.businessDescription), null, 2),
+          stringValue: JSON.stringify(initialPrompt(projectName, agent.businessDescription, props.timezone), null, 2),
           dataType: ssm.ParameterDataType.TEXT,
           // Standard pricing until an edited prompt outgrows 4 KB.
           tier: ssm.ParameterTier.INTELLIGENT_TIERING,
@@ -267,7 +272,13 @@ export class AgentFactory extends Construct {
         },
       });
       agentRole = this.runtime.role;
-      invokeTarget = { AGENT_RUNTIME_ARN: this.runtime.agentRuntimeArn, AGENT_MODEL_ID: agent.modelId };
+      // The image tag changes with each agent build: the worker opens its runtime sessions with it,
+      // since a live AgentCore session keeps running the code it started with.
+      invokeTarget = {
+        AGENT_RUNTIME_ARN: this.runtime.agentRuntimeArn,
+        AGENT_IMAGE_TAG: this.image.imageTag,
+        AGENT_MODEL_ID: agent.modelId,
+      };
     } else {
       const functionName = `${prefix}-agent`;
       this.agentFunction = new lambda.DockerImageFunction(this, 'AgentFunction', {
