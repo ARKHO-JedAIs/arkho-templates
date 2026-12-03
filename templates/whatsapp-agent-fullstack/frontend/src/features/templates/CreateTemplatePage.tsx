@@ -4,8 +4,10 @@ import { ArrowLeft, FilePen, FilePlus2, Loader2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { FormSkeleton } from '@/components/skeletons';
 import { Button } from '@/components/ui/button';
+import { FieldError, describedBy, errorIdFor } from '@/components/ui/field-error';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import {
   TemplateRulesError,
@@ -17,6 +19,7 @@ import {
   usingDemoData,
 } from '@/features/whatsapp/services/whatsappService';
 import type { WhatsAppTemplate } from '@/features/whatsapp/types';
+import { useFocusFirstInvalid } from '@/lib/focusFirstInvalid';
 import { cn } from '@/lib/utils';
 import { TEMPLATE_PATHS } from './paths';
 import { draftFromTemplate, requestSize, toTemplateRequest } from './templateRequest';
@@ -50,8 +53,15 @@ import {
 
 const LIST_PATH = TEMPLATE_PATHS.list;
 
-const selectClass =
-  'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring';
+/** Shown under a field whose rule fails; the rules' own detail says why when it has one. */
+const REQUIRED_MESSAGE: Record<string, string> = {
+  'name-required': 'Escribe un nombre para la plantilla.',
+  'category-required': 'Elige una categoría.',
+  'language-required': 'Elige un idioma.',
+  'header-text-required': 'Escribe el texto del encabezado.',
+  'header-media-handle': 'Sube el archivo de ejemplo del encabezado.',
+  'body-required': 'Escribe el cuerpo del mensaje.',
+};
 
 /** A form block with a heading. */
 function Block({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
@@ -76,6 +86,7 @@ function TextField({
   hint,
   required,
   disabled,
+  error,
   onChange,
   onBlur,
 }: {
@@ -86,9 +97,12 @@ function TextField({
   hint?: ReactNode;
   required?: boolean;
   disabled?: boolean;
+  /** The message to show under the field, already filtered to when it should be seen. */
+  error?: string;
   onChange: (value: string) => void;
   onBlur?: () => void;
 }) {
+  const overMax = value.length > max;
   return (
     <div className='flex flex-col gap-1.5'>
       <div className='flex items-baseline justify-between gap-2'>
@@ -107,9 +121,14 @@ function TextField({
         disabled={disabled}
         onChange={event => onChange(event.target.value)}
         onBlur={onBlur}
-        aria-describedby={`${id}-count${hint ? ` ${id}-hint` : ''}`}
-        aria-invalid={value.length > max}
+        aria-describedby={describedBy(
+          `${id}-count`,
+          hint ? `${id}-hint` : null,
+          error && errorIdFor(id)
+        )}
+        aria-invalid={overMax || Boolean(error)}
       />
+      <FieldError fieldId={id}>{error}</FieldError>
       {hint ? (
         <p id={`${id}-hint`} className='text-xs text-foreground-secondary'>
           {hint}
@@ -209,6 +228,9 @@ export function CreateTemplatePage() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [serverRules, setServerRules] = useState<string[]>([]);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
+  // Fields are flagged only once the user has tried to submit, then kept in sync as they fix them.
+  const [attempted, setAttempted] = useState(false);
+  const { ref: formRef, request: focusFirstInvalid } = useFocusFirstInvalid<HTMLFormElement>();
   const editing = editingId !== null;
 
   useEffect(() => {
@@ -278,9 +300,21 @@ export function CreateTemplatePage() {
     checklist.every(result => result.level !== 'error' || result.ok) &&
     uploading === null &&
     (!editing || original !== null);
+  /** The message of the first failing rule whose id starts with one of the prefixes, once the user tried to submit. */
+  const problem = (...prefixes: string[]): string | undefined => {
+    if (!attempted) return undefined;
+    const failed = validation.errors.find(rule =>
+      prefixes.some(prefix => rule.id.startsWith(prefix))
+    );
+    return failed ? (REQUIRED_MESSAGE[failed.id] ?? failed.detail ?? failed.label) : undefined;
+  };
   const categoryLocked = editing && original?.status === 'APPROVED';
   const named = draft.parameterFormat === 'NAMED';
   const normalizedName = normalizeName(draft.name);
+  const categoryError = problem('category-');
+  const languageError = problem('language-');
+  const headerFileError = uploadError ?? problem('header-media');
+  const bodyError = problem('body-');
 
   const preview: WhatsAppTemplate = useMemo(() => {
     const fill = (text: string, scope: 'header' | 'body') =>
@@ -356,7 +390,12 @@ export function CreateTemplatePage() {
   };
 
   const submit = async () => {
-    if (!ready || submitting) return;
+    if (submitting || uploading !== null) return;
+    if (!ready) {
+      setAttempted(true);
+      focusFirstInvalid();
+      return;
+    }
     setSubmitting(true);
     try {
       if (editingId) {
@@ -441,6 +480,7 @@ export function CreateTemplatePage() {
 
       <div className='grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]'>
         <form
+          ref={formRef}
           className='flex min-w-0 flex-col gap-5'
           noValidate
           onSubmit={event => {
@@ -458,6 +498,7 @@ export function CreateTemplatePage() {
               disabled={editing}
               value={draft.name}
               max={L.nameMax}
+              error={problem('name-')}
               onChange={name => update({ name })}
               onBlur={() => {
                 if (normalizedName !== draft.name) update({ name: normalizedName });
@@ -479,7 +520,14 @@ export function CreateTemplatePage() {
               }
             />
 
-            <fieldset className='flex flex-col gap-2'>
+            <fieldset
+              role='radiogroup'
+              // Focusable so a failed submit can land here: the radios themselves cannot carry aria-invalid.
+              tabIndex={-1}
+              aria-invalid={Boolean(categoryError)}
+              aria-describedby={describedBy(categoryError && errorIdFor('template-category'))}
+              className='flex flex-col gap-2 focus-visible:outline-none'
+            >
               <legend className='mb-1.5 text-sm font-medium text-foreground'>Categoría</legend>
               <p className='-mt-1 text-xs text-foreground-secondary'>
                 {categoryLocked
@@ -496,7 +544,8 @@ export function CreateTemplatePage() {
                         'flex cursor-pointer flex-col gap-0.5 rounded-xl border p-3 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',
                         checked
                           ? 'border-secondary bg-secondary-light'
-                          : 'border-border bg-card hover:bg-muted'
+                          : 'border-border bg-card hover:bg-muted',
+                        categoryError && 'border-destructive ring-1 ring-destructive'
                       )}
                     >
                       <span className='flex items-center gap-2 text-sm font-semibold text-foreground'>
@@ -516,25 +565,31 @@ export function CreateTemplatePage() {
                   );
                 })}
               </div>
+              <FieldError fieldId='template-category'>{categoryError}</FieldError>
             </fieldset>
 
             <div className='grid gap-4 sm:grid-cols-2'>
               <div className='flex flex-col gap-1.5'>
                 <Label htmlFor='template-language'>Idioma</Label>
-                <select
+                <Select
                   id='template-language'
-                  className={selectClass}
+                  className='h-10 py-2'
                   value={draft.language}
                   disabled={editing}
                   onChange={event => update({ language: event.target.value })}
-                  aria-describedby='template-language-hint'
+                  aria-describedby={describedBy(
+                    'template-language-hint',
+                    languageError && errorIdFor('template-language')
+                  )}
+                  aria-invalid={Boolean(languageError)}
                 >
                   {LANGUAGE_OPTIONS.map(option => (
                     <option key={option.value} value={option.value}>
                       {option.label}
                     </option>
                   ))}
-                </select>
+                </Select>
+                <FieldError fieldId='template-language'>{languageError}</FieldError>
                 <p id='template-language-hint' className='text-xs text-foreground-secondary'>
                   Cada idioma cuenta como una plantilla aparte.
                 </p>
@@ -569,6 +624,7 @@ export function CreateTemplatePage() {
                 required
                 value={draft.headerText}
                 max={L.headerTextMax}
+                error={problem('header-text', 'header-variable')}
                 onChange={headerText => update({ headerText })}
                 hint={`Máximo ${L.headerVariablesMax} variable, por ejemplo ${variableToken(named ? 'numero_pedido' : '1')}.`}
               />
@@ -585,8 +641,11 @@ export function CreateTemplatePage() {
                   accept={sample.accept}
                   disabled={uploading !== null}
                   onChange={event => void uploadSample(event.target.files?.[0])}
-                  aria-describedby='template-header-file-hint'
-                  aria-invalid={Boolean(uploadError)}
+                  aria-describedby={describedBy(
+                    'template-header-file-hint',
+                    headerFileError && errorIdFor('template-header-file')
+                  )}
+                  aria-invalid={Boolean(headerFileError)}
                   className='bg-background'
                 />
                 <p
@@ -605,6 +664,7 @@ export function CreateTemplatePage() {
                         ? `Listo: ${draft.headerFileName || 'archivo subido'}. Al enviar cada mensaje eliges el archivo real.`
                         : `Meta revisa la plantilla con este archivo. ${sample.hint}`}
                 </p>
+                <FieldError fieldId='template-header-file'>{headerFileError}</FieldError>
               </div>
             ) : null}
           </Block>
@@ -622,13 +682,18 @@ export function CreateTemplatePage() {
                 required
                 value={draft.body}
                 onChange={event => update({ body: event.target.value })}
-                aria-describedby='template-body-count template-body-hint'
-                aria-invalid={draft.body.length > L.bodyMax}
+                aria-describedby={describedBy(
+                  'template-body-count',
+                  'template-body-hint',
+                  bodyError && errorIdFor('template-body')
+                )}
+                aria-invalid={draft.body.length > L.bodyMax || Boolean(bodyError)}
                 className='bg-background'
               />
               <p id='template-body-hint' className='text-xs text-foreground-secondary'>
                 Hasta {formatNumber(L.bodyMax)} caracteres. Admite *negrita*, _cursiva_ y ~tachado~.
               </p>
+              <FieldError fieldId='template-body'>{bodyError}</FieldError>
             </div>
             {named ? (
               <div className='flex flex-wrap items-end gap-2'>
@@ -672,6 +737,7 @@ export function CreateTemplatePage() {
               label='Texto del pie'
               value={draft.footer}
               max={L.footerMax}
+              error={problem('footer-')}
               onChange={footer => update({ footer })}
             />
           </Block>
@@ -680,7 +746,11 @@ export function CreateTemplatePage() {
             title='Botones'
             hint={`Opcional. Hasta ${L.buttonsMax}: respuestas rápidas, enlaces, un teléfono o copiar un código.`}
           >
-            <ButtonsEditor buttons={draft.buttons} onChange={buttons => update({ buttons })} />
+            <ButtonsEditor
+              buttons={draft.buttons}
+              onChange={buttons => update({ buttons })}
+              showErrors={attempted}
+            />
           </Block>
 
           <Block
@@ -706,9 +776,15 @@ export function CreateTemplatePage() {
                             examples: { ...draft.examples, [variable.key]: event.target.value },
                           })
                         }
-                        aria-invalid={!value.trim()}
-                        aria-describedby={`${id}-hint`}
+                        aria-invalid={attempted && !value.trim()}
+                        aria-describedby={describedBy(
+                          `${id}-hint`,
+                          attempted && !value.trim() && errorIdFor(id)
+                        )}
                       />
+                      <FieldError fieldId={id}>
+                        {attempted && !value.trim() ? 'Escribe un valor de ejemplo.' : undefined}
+                      </FieldError>
                       <p id={`${id}-hint`} className='text-xs text-foreground-secondary'>
                         Obligatorio.
                       </p>
@@ -730,7 +806,7 @@ export function CreateTemplatePage() {
             </Button>
             <Button
               type='submit'
-              disabled={!ready || submitting}
+              disabled={submitting || uploading !== null}
               className='h-11 rounded-[10px] font-semibold'
             >
               {submitting ? <Loader2 className='h-4 w-4 animate-spin' aria-hidden /> : null}

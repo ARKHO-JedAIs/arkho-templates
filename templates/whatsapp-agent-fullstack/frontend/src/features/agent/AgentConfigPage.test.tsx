@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentConfigState } from './types';
+import { variableToken, type AgentConfigState } from './types';
 
 const service = vi.hoisted(() => ({
   fetchAgentConfig: vi.fn(),
@@ -56,6 +56,8 @@ const state = (overrides: Partial<AgentConfigState> = {}): AgentConfigState => (
 describe('AgentConfigPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The Markdown view: a plain textarea, which jsdom edits like a browser.
+    window.localStorage.setItem('agent.instructionsView', 'markdown');
     service.fetchVersions.mockResolvedValue({ versions: [], consoleVersions: [] });
     service.fetchModels.mockResolvedValue([]);
   });
@@ -79,7 +81,7 @@ describe('AgentConfigPage', () => {
     service.publishDraft.mockResolvedValue({ ...state().published, version: 'v0004' });
     render(<AgentConfigPage />);
 
-    const instructions = await screen.findByLabelText('Instrucciones del negocio');
+    const instructions = await screen.findByLabelText('Instrucciones del sistema');
     fireEvent.change(instructions, { target: { value: `${config.instructions} Más detalle.` } });
     fireEvent.click(screen.getByRole('button', { name: 'Publicar' }));
     const confirm = await screen.findAllByRole('button', { name: 'Publicar' });
@@ -92,12 +94,12 @@ describe('AgentConfigPage', () => {
     );
   });
 
-  it('asks for the value of a {{variable}} before publishing', async () => {
+  it('asks for the value of a variable before publishing', async () => {
     service.fetchAgentConfig.mockResolvedValue(state());
     render(<AgentConfigPage />);
-    const instructions = await screen.findByLabelText('Instrucciones del negocio');
+    const instructions = await screen.findByLabelText('Instrucciones del sistema');
     fireEvent.change(instructions, {
-      target: { value: `${config.instructions} Atraso tras {{tolerancia}} minutos.` },
+      target: { value: `${config.instructions} Plazo de ${variableToken('tolerancia')} minutos.` },
     });
     expect(screen.getByText(/Falta el valor de \{\{tolerancia\}\}/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Publicar' })).toHaveProperty('disabled', true);
@@ -111,7 +113,7 @@ describe('AgentConfigPage', () => {
     );
     render(<AgentConfigPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Traer cambios de AWS' }));
-    expect((screen.getByLabelText('Instrucciones del negocio') as HTMLTextAreaElement).value).toBe(
+    expect((screen.getByLabelText('Instrucciones del sistema') as HTMLTextAreaElement).value).toBe(
       'Editado en la consola de AWS.'
     );
   });

@@ -40,6 +40,8 @@ export type MessageKind =
   | 'system'
   | 'request_welcome'
   | 'unsupported'
+  /** Our message with reply buttons or a list under it. */
+  | 'interactive'
   /** An internal notice of the inbox (a person took the conversation...). */
   | 'event';
 
@@ -121,17 +123,19 @@ export interface ChatMessage {
   contacts?: ContactCard[];
   reply?: ReplyPayload;
   flow?: FlowReply;
+  /** `kind: 'interactive'` only: the titles of its buttons or list. */
+  buttons?: string[];
   order?: OrderPayload;
   /** `kind: 'event'` only. */
   event?: InboxEvent;
+  /** What a received voice note says (Amazon Transcribe), the text the agent read. */
+  transcript?: string;
   /** The contact's reaction to this message. */
   reaction?: string;
   /** The id of the message this one answers or quotes. */
   replyTo?: string;
   referral?: Referral;
   forwarded?: boolean;
-  /** The text of an audio, from Amazon Transcribe (received) or what Polly read (sent). */
-  transcript?: string;
   /** The contact deleted it. */
   deleted?: boolean;
   /** ISO-8601. */

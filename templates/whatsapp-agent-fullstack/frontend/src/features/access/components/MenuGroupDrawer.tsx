@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Input } from '@/components/ui/input';
+import { FieldError, describedBy, errorIdFor } from '@/components/ui/field-error';
 import { Label } from '@/components/ui/label';
 import { DEFAULT_MENU_ICON } from '@/lib/access/menuIcons';
 import { sameName } from '@/lib/access/menuLayout';
@@ -30,11 +31,13 @@ export function MenuGroupDrawer({
 }: MenuGroupDrawerProps) {
   const [name, setName] = useState('');
   const [icon, setIcon] = useState(DEFAULT_MENU_ICON);
+  const [attempted, setAttempted] = useState(false);
 
   useEffect(() => {
     if (open) {
       setName(initial?.name ?? '');
       setIcon(initial?.icon ?? DEFAULT_MENU_ICON);
+      setAttempted(false);
     }
     // Reset only when the drawer opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -42,6 +45,11 @@ export function MenuGroupDrawer({
 
   const taken = takenNames.some(other => sameName(other, name));
   const valid = name.trim().length > 0 && !taken;
+  const nameError = taken
+    ? 'Ya existe un menú con ese nombre.'
+    : !name.trim() && attempted
+      ? 'Escribe un nombre para el menú.'
+      : null;
 
   return (
     <FormDrawer
@@ -50,8 +58,10 @@ export function MenuGroupDrawer({
       title={initial ? 'Editar el menú' : 'Nuevo menú'}
       description='Un menú principal reúne páginas como submenús. Luego arrastra las páginas dentro de él.'
       submitLabel={initial ? 'Guardar' : 'Crear menú'}
-      canSubmit={valid}
+      canSubmit
       onSubmit={() => {
+        setAttempted(true);
+        if (!valid) return;
         onSubmit({ name: name.trim(), icon });
         onOpenChange(false);
       }}
@@ -63,10 +73,10 @@ export function MenuGroupDrawer({
           value={name}
           onChange={event => setName(event.target.value)}
           maxLength={30}
+          aria-invalid={nameError !== null}
+          aria-describedby={describedBy(nameError && errorIdFor('menu-name'))}
         />
-        {taken ? (
-          <p className='text-xs text-destructive'>Ya existe un menú con ese nombre.</p>
-        ) : null}
+        <FieldError fieldId='menu-name'>{nameError}</FieldError>
       </div>
       <div className='flex flex-col gap-2'>
         <Label htmlFor='menu-icon'>Ícono</Label>

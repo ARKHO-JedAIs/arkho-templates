@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Loader2, Search } from 'lucide-react';
+import { AlertTriangle, Loader2, Search } from 'lucide-react';
+import { HelpTip } from '@/components/HelpTip';
 import { cn } from '@/lib/utils';
 import { useConversationSearch } from '../hooks/useConversationSearch';
 import { type InboxFilter, filterConversations, isWindowOpen } from '../services/mappers';
@@ -16,11 +17,17 @@ interface ConversationListProps {
   now?: number;
 }
 
+/** Why a conversation needs a template, and what to do about it. */
+const CLOSED_WINDOW_HELP =
+  'Pasaron más de 24 horas desde el último mensaje de este contacto. WhatsApp solo permite ' +
+  'escribirle con una plantilla aprobada: envíala desde el chat. Cuando el contacto responda, ' +
+  'podrás volver a escribirle libremente por 24 horas.';
+
 const FILTERS: { value: InboxFilter; label: string }[] = [
   { value: 'all', label: 'Todas' },
   { value: 'unread', label: 'Sin leer' },
   { value: 'human', label: 'Con persona' },
-  { value: 'closed', label: 'Ventana cerrada' },
+  { value: 'closed', label: 'Requiere plantilla' },
 ];
 
 const short = new Intl.DateTimeFormat('es', { day: '2-digit', month: 'short' });
@@ -149,9 +156,16 @@ export function ConversationList({
                   <span className='mt-0.5 flex flex-wrap gap-1.5'>
                     <ModeChip mode={conversation.mode} />
                     {isWindowOpen(conversation, now) ? null : (
-                      <span className={cn(chip, 'bg-warning-light text-warning-strong')}>
-                        Ventana cerrada
-                      </span>
+                      <HelpTip
+                        content={CLOSED_WINDOW_HELP}
+                        className={cn(
+                          chip,
+                          'inline-flex items-center gap-1 bg-warning-light text-warning-strong'
+                        )}
+                      >
+                        <AlertTriangle className='h-3 w-3' aria-hidden />
+                        Requiere plantilla
+                      </HelpTip>
                     )}
                   </span>
                 </span>

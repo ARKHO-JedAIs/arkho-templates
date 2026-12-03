@@ -7,6 +7,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { INVALID_CLASSES } from './invalid';
 
 /**
  * Dates travel as `YYYY-MM-DD` strings, the same shape `<input type="date">` uses,
@@ -169,6 +170,9 @@ interface DatePickerProps {
   /** Lets the user empty the field (`onChange('')`). */
   clearable?: boolean;
   className?: string;
+  /** Draws the red outline; pair it with a `FieldError`. */
+  invalid?: boolean;
+  'aria-describedby'?: string;
 }
 
 /** A date field that opens a styled calendar. Reusable wherever a native date input would go. */
@@ -182,6 +186,8 @@ export function DatePicker({
   placeholder = 'Elegir fecha',
   clearable = false,
   className,
+  invalid,
+  'aria-describedby': describedBy,
 }: DatePickerProps) {
   const [open, setOpen] = useState(false);
 
@@ -198,7 +204,13 @@ export function DatePicker({
           type='button'
           variant='outline'
           aria-label={ariaLabel}
-          className={cn('h-10 min-w-40 justify-between gap-3 px-3 font-normal', className)}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+          className={cn(
+            'h-10 min-w-40 justify-between gap-3 px-3 font-normal',
+            INVALID_CLASSES,
+            className
+          )}
         >
           <span className={cn(!value && 'text-muted-foreground')}>
             {value ? shortDate(value) : placeholder}

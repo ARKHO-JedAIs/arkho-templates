@@ -147,9 +147,19 @@ describe('AccessPage: menu structure', () => {
       target: { value: 'configuracion' },
     });
     expect(await screen.findByText('Ya existe un menú con ese nombre.')).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Crear menú' }) as HTMLButtonElement).disabled).toBe(
-      true
-    );
+    // The button stays enabled: submitting flags the field instead of silently doing nothing.
+    fireEvent.click(screen.getByRole('button', { name: 'Crear menú' }));
+    expect(screen.getByLabelText('Nombre').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('flags an empty menu name on submit and does not add the menu', async () => {
+    await openMenuTab();
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo menú' }));
+    const name = await screen.findByLabelText('Nombre');
+    fireEvent.click(screen.getByRole('button', { name: 'Crear menú' }));
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
   it('goes back to the order of the code from a saved layout', async () => {
@@ -258,6 +268,18 @@ describe('AccessPage', () => {
     );
   });
 
+  it('flags the name of a new role left empty, focuses it and does not create it', async () => {
+    render(<AccessPage />);
+    await screen.findByText('Supervisor');
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo rol' }));
+    const name = await screen.findByLabelText('Nombre');
+    expect(name.getAttribute('aria-invalid')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: 'Crear rol' }));
+    await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'));
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    expect(service.createRole).not.toHaveBeenCalled();
+  });
+
   it('copies only what the editor holds when starting from another role', async () => {
     usePermissionsStore.setState({
       permissions: { roles: ['admin'], menu: ['whatsapp', 'access'], actions: ['access.manage'] },
@@ -298,6 +320,17 @@ describe('AccessPage', () => {
         description: expect.any(String),
       })
     );
+  });
+
+  it('flags a cleared role name on edit and does not save', async () => {
+    render(<AccessPage />);
+    await screen.findByText('Supervisor');
+    fireEvent.click(screen.getByRole('button', { name: 'Editar el rol Supervisor' }));
+    const name = await screen.findByLabelText('Nombre');
+    fireEvent.change(name, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'));
+    expect(service.updateRoleDetails).not.toHaveBeenCalled();
   });
 
   it('shows the error and lets the user retry', async () => {

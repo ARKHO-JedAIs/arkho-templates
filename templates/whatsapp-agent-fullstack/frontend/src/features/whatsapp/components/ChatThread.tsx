@@ -24,10 +24,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { isMediaKind, templateParts } from '../services/mappers';
-import { ChatSkeleton } from '@/components/skeletons';
 import type { ChatMessage, MessageStatus } from '../types';
 import { formatMessage } from './formatMessage';
-import { Transcript } from './Transcript';
 import {
   ContactCards,
   FlowCard,
@@ -37,6 +35,8 @@ import {
   QuotedBlock,
   ReplyView,
 } from './MessageContent';
+import { ChatSkeleton } from '@/components/skeletons';
+import { Transcript } from './Transcript';
 
 interface ChatThreadProps {
   messages: readonly ChatMessage[];
@@ -333,10 +333,13 @@ function Content({
   message,
   text,
   onMediaExpired,
+  footer,
 }: {
   message: ChatMessage;
   text: string;
   onMediaExpired: () => boolean;
+  /** An audio draws the message's time and status inside its player. */
+  footer?: React.ReactNode;
 }) {
   const plain = text ? (
     <p className='whitespace-pre-wrap break-words'>{formatMessage(text)}</p>
@@ -358,6 +361,7 @@ function Content({
           kind={message.kind}
           media={message.media}
           onExpired={onMediaExpired}
+          footer={footer}
         />
         {caption ? (
           <p className='whitespace-pre-wrap break-words'>{formatMessage(caption)}</p>
@@ -390,6 +394,25 @@ function Content({
     );
   }
   if (message.kind === 'order' && message.order) return <OrderCard order={message.order} />;
+  if (message.kind === 'interactive') {
+    return (
+      <div className='flex flex-col gap-2'>
+        {plain}
+        {message.buttons?.length ? (
+          <ul className='flex flex-col gap-1 border-t border-border pt-2' aria-label='Botones'>
+            {message.buttons.map(title => (
+              <li
+                key={title}
+                className='rounded-md bg-background/70 px-2 py-1 text-center text-xs font-medium text-primary'
+              >
+                {title}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+    );
+  }
   if (message.kind === 'unsupported') {
     return (
       <p className='flex items-center gap-1.5 italic text-foreground-secondary'>
@@ -423,6 +446,31 @@ function Bubble({ message, quoted, onRetry, retrying, onMediaExpired }: BubblePr
   const templateName = message.templateName ?? legacyTemplate?.name ?? null;
   const templateLanguage = message.templateLanguage ?? legacyTemplate?.language ?? null;
   const text = legacyTemplate ? legacyTemplate.detail : message.text;
+  // A sticker (still or animated) has its own transparent shape, as in
+  // WhatsApp: no bubble color, border or shadow behind it.
+  const bare = message.kind === 'sticker' && !failed;
+  // An audio without a caption is only its player, with the time inside it, as in WhatsApp.
+  const audioOnly =
+    message.kind === 'audio' && Boolean(message.media?.url) && !message.media?.caption;
+  const footer = (
+    <span
+      className={cn(
+        'flex items-center justify-end gap-1 text-[11px]',
+        failed ? 'text-destructive-strong' : 'text-foreground-secondary'
+      )}
+    >
+      <time dateTime={message.timestamp}>{time.format(new Date(message.timestamp))}</time>
+      {failed ? (
+        <span className='flex items-center gap-1 font-semibold' title={message.error}>
+          <AlertCircle className='h-3.5 w-3.5' aria-hidden />
+          {STATUS_LABEL.failed}
+          {message.error ? <span className='sr-only'>: {message.error}</span> : null}
+        </span>
+      ) : !inbound && message.status && message.status !== 'failed' ? (
+        <StatusIcon status={message.status} />
+      ) : null}
+    </span>
+  );
 
   return (
     <div
@@ -442,10 +490,12 @@ function Bubble({ message, quoted, onRetry, retrying, onMediaExpired }: BubblePr
       <div
         className={cn(
           // The square corner is the bubble's "tail", on the speaker's side.
-          'relative rounded-2xl px-3 py-2 text-sm leading-relaxed text-foreground shadow-sm',
+          'relative rounded-2xl text-sm leading-relaxed text-foreground',
+          bare ? 'bg-transparent px-0 py-0' : 'px-3 py-2 shadow-sm',
           message.reaction && 'mb-3',
-          inbound ? 'rounded-tl-[4px] bg-card' : 'rounded-tr-[4px]',
+          !bare && (inbound ? 'rounded-tl-[4px] bg-card' : 'rounded-tr-[4px]'),
           !inbound &&
+            !bare &&
             (failed ? 'border border-destructive/30 bg-destructive-light' : 'bg-primary-light'),
           message.kind === 'template' && !failed && 'border border-dashed border-primary'
         )}
@@ -469,25 +519,14 @@ function Bubble({ message, quoted, onRetry, retrying, onMediaExpired }: BubblePr
         {legacyTemplate && !text ? (
           <p className='text-xs text-foreground-secondary'>Idioma: {templateLanguage}</p>
         ) : (
-          <Content message={message} text={text} onMediaExpired={onMediaExpired} />
+          <Content
+            message={message}
+            text={text}
+            onMediaExpired={onMediaExpired}
+            footer={audioOnly ? footer : undefined}
+          />
         )}
-        <p
-          className={cn(
-            'mt-1 flex items-center justify-end gap-1 text-[11px]',
-            failed ? 'text-destructive-strong' : 'text-foreground-secondary'
-          )}
-        >
-          <time dateTime={message.timestamp}>{time.format(new Date(message.timestamp))}</time>
-          {failed ? (
-            <span className='flex items-center gap-1 font-semibold' title={message.error}>
-              <AlertCircle className='h-3.5 w-3.5' aria-hidden />
-              {STATUS_LABEL.failed}
-              {message.error ? <span className='sr-only'>: {message.error}</span> : null}
-            </span>
-          ) : !inbound && message.status && message.status !== 'failed' ? (
-            <StatusIcon status={message.status} />
-          ) : null}
-        </p>
+        {audioOnly ? null : <div className='mt-1'>{footer}</div>}
         {message.reaction ? (
           <span
             className={cn(

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Input } from '@/components/ui/input';
+import { FieldError, describedBy, errorIdFor } from '@/components/ui/field-error';
 import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
 import type { AccessRole, NewRoleInput } from '../types';
 import { FormDrawer } from './FormDrawer';
 
@@ -33,6 +35,8 @@ export function NewRoleDialog({ open, onOpenChange, baseRoles, onSubmit }: NewRo
   const [description, setDescription] = useState('');
   const [base, setBase] = useState(NO_BASE);
   const [submitting, setSubmitting] = useState(false);
+  // Fields are flagged only once the user has tried to submit.
+  const [attempted, setAttempted] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -41,15 +45,25 @@ export function NewRoleDialog({ open, onOpenChange, baseRoles, onSubmit }: NewRo
       // Starts from the administrator when there is one: the rest are made by taking away.
       setBase(baseRoles.some(role => role.id === 'admin') ? 'admin' : NO_BASE);
       setSubmitting(false);
+      setAttempted(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when the drawer opens
   }, [open]);
 
   const id = roleIdFrom(name);
   const valid = name.trim().length > 0 && ID_PATTERN.test(id);
+  const nameError = !name.trim()
+    ? 'Escribe un nombre para el rol.'
+    : !valid
+      ? 'Usa letras o números: el nombre debe dar un identificador de 2 a 30 caracteres.'
+      : null;
+  // A typed name that gives no valid id is flagged right away; an empty one only after submitting.
+  const showNameError = nameError !== null && (attempted || name.trim().length > 0);
 
   const submit = async () => {
-    if (!valid || submitting) return;
+    if (submitting) return;
+    setAttempted(true);
+    if (!valid) return;
     setSubmitting(true);
     try {
       await onSubmit(
@@ -69,7 +83,7 @@ export function NewRoleDialog({ open, onOpenChange, baseRoles, onSubmit }: NewRo
       title='Nuevo rol'
       description='Elige de qué rol parte y luego quita en la tabla lo que no corresponda.'
       submitLabel='Crear rol'
-      canSubmit={valid && !submitting}
+      canSubmit={!submitting}
       onSubmit={() => void submit()}
     >
       <div className='flex flex-col gap-2'>
@@ -79,11 +93,11 @@ export function NewRoleDialog({ open, onOpenChange, baseRoles, onSubmit }: NewRo
           value={name}
           onChange={event => setName(event.target.value)}
           maxLength={60}
+          aria-invalid={showNameError}
+          aria-describedby={describedBy(showNameError && errorIdFor('role-name'))}
         />
-        {name.trim() && !valid ? (
-          <p className='text-xs text-destructive'>
-            Usa letras o números: el nombre debe dar un identificador de 2 a 30 caracteres.
-          </p>
+        {showNameError ? (
+          <FieldError fieldId='role-name'>{nameError}</FieldError>
         ) : id ? (
           <p className='text-xs text-muted-foreground'>Identificador: {id}</p>
         ) : null}
@@ -99,19 +113,14 @@ export function NewRoleDialog({ open, onOpenChange, baseRoles, onSubmit }: NewRo
       </div>
       <div className='flex flex-col gap-2'>
         <Label htmlFor='role-base'>Basado en</Label>
-        <select
-          id='role-base'
-          value={base}
-          onChange={event => setBase(event.target.value)}
-          className='flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring'
-        >
+        <Select id='role-base' value={base} onChange={event => setBase(event.target.value)}>
           {baseRoles.map(role => (
             <option key={role.id} value={role.id}>
               {role.name}
             </option>
           ))}
           <option value={NO_BASE}>Sin permisos</option>
-        </select>
+        </Select>
         <p className='text-xs text-muted-foreground'>
           Copia sus páginas y acciones, salvo las que tú mismo no tengas.
         </p>

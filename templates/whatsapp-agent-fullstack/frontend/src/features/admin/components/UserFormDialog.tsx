@@ -10,6 +10,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
+import { FieldError, describedBy, errorIdFor } from '@/components/ui/field-error';
+import { useFocusFirstInvalid } from '@/lib/focusFirstInvalid';
+import { cn } from '@/lib/utils';
 import type { ManagedUser, RoleOption, UserRole } from '../types/user.types';
 
 // The groups this app knows about, in a stable display order, each with what it
@@ -29,6 +32,7 @@ const ROLE_OPTIONS: { value: UserRole; label: string; hint: string }[] = [
   { value: 'member', label: 'Miembro', hint: 'Acceso estándar a la aplicación.' },
 ];
 const DEFAULT_ROLES: UserRole[] = ['member'];
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface UserFormDialogProps {
   open: boolean;
@@ -67,9 +71,13 @@ export function UserFormDialog({
   // administrators to member on the next save.
   const [initialRoles, setInitialRoles] = useState<UserRole[] | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Fields are flagged only once the admin has tried to save.
+  const [attempted, setAttempted] = useState(false);
+  const { ref: formRef, request: focusFirstInvalid } = useFocusFirstInvalid<HTMLDivElement>();
 
   useEffect(() => {
     if (!open) return;
+    setAttempted(false);
     setEmail(user?.email ?? '');
     setName(user?.name ?? '');
     const known = Array.isArray(user?.roles) ? user.roles : null;
@@ -97,7 +105,23 @@ export function UserFormDialog({
   })();
   const rolesIncomplete = sendRoles && roles.length === 0;
 
+  const emailError = isEditing
+    ? null
+    : !email.trim()
+      ? 'Escribe el email del usuario.'
+      : !EMAIL_PATTERN.test(email.trim())
+        ? 'Escribe un email válido, por ejemplo nombre@empresa.com.'
+        : null;
+  const showEmailError = attempted && emailError !== null;
+  const showRolesError = attempted && !disableRoleChange && rolesIncomplete;
+
   const handleSubmit = async () => {
+    if (isSubmitting) return;
+    setAttempted(true);
+    if (emailError || (!disableRoleChange && rolesIncomplete)) {
+      focusFirstInvalid();
+      return;
+    }
     setIsSubmitting(true);
     try {
       await onSubmit({
@@ -118,7 +142,7 @@ export function UserFormDialog({
           <DialogTitle>{isEditing ? 'Editar usuario' : 'Nuevo usuario'}</DialogTitle>
         </DialogHeader>
 
-        <div className='flex flex-col gap-4 py-2'>
+        <div ref={formRef} className='flex flex-col gap-4 py-2'>
           <div className='flex flex-col gap-1.5'>
             <Label htmlFor='user-email'>Email</Label>
             <Input
@@ -128,7 +152,10 @@ export function UserFormDialog({
               disabled={isEditing}
               onChange={e => setEmail(e.target.value)}
               placeholder='nombre@empresa.com'
+              aria-invalid={showEmailError}
+              aria-describedby={describedBy(showEmailError && errorIdFor('user-email'))}
             />
+            <FieldError fieldId='user-email'>{showEmailError ? emailError : null}</FieldError>
           </div>
 
           <div className='flex flex-col gap-1.5'>
@@ -151,7 +178,10 @@ export function UserFormDialog({
               <label
                 key={option.value}
                 htmlFor={`role-${option.value}`}
-                className='flex items-start gap-2.5 p-2.5 rounded-lg border border-border cursor-pointer has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60'
+                className={cn(
+                  'flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60',
+                  showRolesError ? 'border-destructive' : 'border-border'
+                )}
               >
                 <Checkbox
                   id={`role-${option.value}`}
@@ -159,6 +189,8 @@ export function UserFormDialog({
                   disabled={disableRoleChange}
                   onCheckedChange={checked => toggleRole(option.value, checked === true)}
                   className='mt-0.5'
+                  aria-invalid={showRolesError}
+                  aria-describedby={describedBy(showRolesError && errorIdFor('user-roles'))}
                 />
                 <span className='min-w-0'>
                   <span className='block text-sm font-medium text-foreground'>{option.label}</span>
@@ -177,7 +209,12 @@ export function UserFormDialog({
                 que marques alguno.
               </p>
             )}
-            {!disableRoleChange && rolesIncomplete && (
+            {showRolesError && (
+              <FieldError fieldId='user-roles'>
+                Asigna al menos un perfil; sin uno la cuenta no puede acceder a nada.
+              </FieldError>
+            )}
+            {!disableRoleChange && rolesIncomplete && !attempted && (
               <p className='text-xs text-warning'>
                 Asigna al menos un perfil; sin uno la cuenta no puede acceder a nada.
               </p>
@@ -189,10 +226,7 @@ export function UserFormDialog({
           <Button variant='outline' onClick={() => onOpenChange(false)} disabled={isSubmitting}>
             Cancelar
           </Button>
-          <Button
-            onClick={handleSubmit}
-            disabled={isSubmitting || !email.trim() || rolesIncomplete}
-          >
+          <Button onClick={handleSubmit} disabled={isSubmitting}>
             {isEditing ? 'Guardar cambios' : 'Crear usuario'}
           </Button>
         </DialogFooter>

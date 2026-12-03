@@ -9,16 +9,25 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { DEFAULT_MENU_ICON, MENU_ICONS, menuIcon } from '@/lib/access/menuIcons';
 import { plain } from '@/lib/access/menuLayout';
+import { INVALID_CLASSES } from '@/components/ui/invalid';
 import { cn } from '@/lib/utils';
 
 interface IconSelectProps {
   id?: string;
   value: string;
   onChange: (name: string) => void;
+  invalid?: boolean;
+  'aria-describedby'?: string;
 }
 
 /** A select whose options are the icons themselves, with a search box over their names. */
-export function IconSelect({ id, value, onChange }: IconSelectProps) {
+export function IconSelect({
+  id,
+  value,
+  onChange,
+  invalid,
+  'aria-describedby': describedBy,
+}: IconSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
@@ -51,7 +60,9 @@ export function IconSelect({ id, value, onChange }: IconSelectProps) {
           id={id}
           type='button'
           variant='outline'
-          className='h-11 w-full justify-between px-3 font-normal'
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+          className={cn('h-11 w-full justify-between px-3 font-normal', INVALID_CLASSES)}
         >
           <span className='flex items-center gap-2.5'>
             <span className='flex h-7 w-7 items-center justify-center rounded-md bg-primary/10 text-primary'>

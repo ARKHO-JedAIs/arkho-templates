@@ -1,3 +1,4 @@
+import { fetchOrFail, friendlyError } from '@/lib/apiErrors';
 import { parseJsonBody } from '@/lib/apiFetch';
 import { authHeaders, isMockAuth } from '@/lib/auth/session';
 import type {
@@ -45,13 +46,16 @@ interface ApiBody<T> {
 
 async function request<T>(path: string, init: RequestInit = {}, failure: string): Promise<T> {
   if (!BASE_URL) throw new Error('VITE_API_BASE_URL no está configurada.');
-  const response = await fetch(`${BASE_URL}${path}`, { ...init, headers: await authHeaders() });
+  const response = await fetchOrFail(`${BASE_URL}${path}`, {
+    ...init,
+    headers: await authHeaders(),
+  });
   if (response.status === 401) {
     throw new WhatsAppAuthError('Tu sesión expiró. Vuelve a iniciar sesión para continuar.');
   }
   const body = await parseJsonBody<ApiBody<T>>(response);
   if (!response.ok || !body) {
-    const message = body?.error?.message || `${failure} (${response.status}).`;
+    const message = friendlyError(response.status, body, failure);
     const rules = body?.error?.details?.rules;
     if (body?.error?.code === 'TEMPLATE_INVALID' && Array.isArray(rules)) {
       throw new TemplateRulesError(message, rules.map(String));

@@ -1,3 +1,4 @@
+import { fetchOrFail, friendlyError } from '@/lib/apiErrors';
 import { authHeaders, isMockAuth } from '@/lib/auth/session';
 import { parseJsonBody } from '@/lib/apiFetch';
 import type {
@@ -21,15 +22,6 @@ export class AgentConfigConflictError extends Error {}
 const API_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 const BASE_URL = `${API_URL}/admin/agent/config`;
 
-/** The backend's error codes, in the words of this screen. */
-const MESSAGES: Record<string, string> = {
-  MISSING_VARIABLE: 'Hay variables {{...}} sin valor: complétalas en la pestaña Parámetros.',
-  MODEL_UNAVAILABLE:
-    'Ese modelo no está habilitado en la cuenta de AWS. Habilítalo en Bedrock o elige otro.',
-  TOO_LONG: 'Las instrucciones son demasiado largas. Acórtalas un poco.',
-  NOT_APPLIED: 'La versión se guardó pero no se aplicó al agente. Publica de nuevo.',
-};
-
 // Mock mode has no backend: a sample agent with a few published versions, a draft in progress and
 // a version "made in the AWS console", kept in memory so the whole screen can be shown and tried.
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
@@ -37,18 +29,26 @@ const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISO
 // The variables are built from two halves: the template engine reads a literal pair of braces as a token.
 const variable = (name: string) => '{' + '{' + name + '}' + '}';
 
-const MOCK_INSTRUCTIONS = `Eres el asistente virtual de ${variable('nombre_negocio')}. Atiendes a los clientes por WhatsApp con un tono cercano, claro y breve.
+const MOCK_INSTRUCTIONS = `# Asistente virtual de ${variable('nombre_negocio')}
 
-Qué haces:
+## Quién eres
+Eres el **asistente virtual** de ${variable('nombre_negocio')}. Atiendes a los clientes por WhatsApp con un tono *cercano, claro y breve*.
+
+## Qué haces
 - Respondes dudas sobre productos, precios, pedidos y horarios.
-- Si no sabes algo, lo dices con honestidad y ofreces derivar la conversación a una persona.
+- Si no sabes algo, lo dices con honestidad y ofreces **derivar la conversación** a una persona.
 - Nunca inventas precios, plazos ni políticas.
 
-Datos del negocio:
+## Datos del negocio
 - Horario de atención: ${variable('horario')}.
 - Soporte humano: ${variable('telefono_soporte')}.
 
-Responde siempre en español, en mensajes cortos y sin tecnicismos.`;
+## Cómo responder
+1. Saluda solo en el primer mensaje.
+2. Responde en español, en mensajes cortos y sin tecnicismos.
+3. Cierra ofreciendo ayuda con otra consulta.
+
+Ejemplo de respuesta: \`Tu pedido está en camino, llega mañana antes de las 18:00.\``;
 
 const mockConfig = (overrides: Partial<AgentConfig> = {}): AgentConfig =>
   normalizeConfig({
@@ -153,7 +153,7 @@ async function request<T>(
   fallback: string,
   url = BASE_URL
 ): Promise<T | null> {
-  const response = await fetch(`${url}${path}`, { ...init, headers: await authHeaders() });
+  const response = await fetchOrFail(`${url}${path}`, { ...init, headers: await authHeaders() });
   if (response.status === 401) {
     throw new AgentConfigAuthError('Tu sesión expiró. Vuelve a iniciar sesión para continuar.');
   }
@@ -169,8 +169,7 @@ async function request<T>(
     throw new Error('Tu perfil no permite hacer esto.');
   }
   if (!response.ok) {
-    const code = body?.error?.code ?? '';
-    throw new Error(MESSAGES[code] || body?.error?.message || `${fallback} (${response.status}).`);
+    throw new Error(friendlyError(response.status, body, fallback));
   }
   return body?.data ?? null;
 }

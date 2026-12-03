@@ -6,6 +6,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { FieldError, describedBy, errorIdFor } from '@/components/ui/field-error';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
@@ -17,7 +18,7 @@ import {
   type ButtonKind,
 } from '../templateRules';
 import { variableToken } from '../templateStatus';
-import type { DraftButton } from '../validateTemplate';
+import { buttonProblems, type DraftButton } from '../validateTemplate';
 
 let counter = 0;
 const newButton = (type: ButtonKind): DraftButton => ({
@@ -63,9 +64,11 @@ export function Counter({ value, max, id }: { value: number; max: number; id?: s
 interface ButtonsEditorProps {
   buttons: DraftButton[];
   onChange: (buttons: DraftButton[]) => void;
+  /** Flags the fields that fail their rule (set once the user tried to submit). */
+  showErrors?: boolean;
 }
 
-export function ButtonsEditor({ buttons, onChange }: ButtonsEditorProps) {
+export function ButtonsEditor({ buttons, onChange, showErrors = false }: ButtonsEditorProps) {
   const full = buttons.length >= L.buttonsMax;
   const countOf = (kind: ButtonKind) => buttons.filter(button => button.type === kind).length;
   const update = (id: string, patch: Partial<DraftButton>) =>
@@ -85,6 +88,13 @@ export function ButtonsEditor({ buttons, onChange }: ButtonsEditorProps) {
         <ol className='flex flex-col gap-3'>
           {buttons.map((button, index) => {
             const base = `button-${button.id}`;
+            const problems = buttonProblems(button);
+            // A text over its limit is flagged right away, as the counter already says; the rest after a submit.
+            const textError =
+              showErrors || button.text.length > L.buttonTextMax ? problems.text : undefined;
+            const urlError = showErrors ? problems.url : undefined;
+            const phoneError = showErrors ? problems.phone : undefined;
+            const codeError = showErrors ? problems.code : undefined;
             return (
               <li key={button.id} className='rounded-xl border border-border bg-background p-3'>
                 <div className='flex items-center justify-between gap-2'>
@@ -141,9 +151,13 @@ export function ButtonsEditor({ buttons, onChange }: ButtonsEditorProps) {
                       id={`${base}-text`}
                       value={button.text}
                       onChange={event => update(button.id, { text: event.target.value })}
-                      aria-describedby={`${base}-text-count`}
-                      aria-invalid={button.text.length > L.buttonTextMax}
+                      aria-describedby={describedBy(
+                        `${base}-text-count`,
+                        textError && errorIdFor(`${base}-text`)
+                      )}
+                      aria-invalid={Boolean(textError)}
                     />
+                    <FieldError fieldId={`${base}-text`}>{textError}</FieldError>
                   </div>
 
                   {button.type === 'URL' ? (
@@ -159,8 +173,13 @@ export function ButtonsEditor({ buttons, onChange }: ButtonsEditorProps) {
                         placeholder='https://'
                         value={button.url}
                         onChange={event => update(button.id, { url: event.target.value })}
-                        aria-describedby={`${base}-url-hint`}
+                        aria-describedby={describedBy(
+                          `${base}-url-hint`,
+                          urlError && errorIdFor(`${base}-url`)
+                        )}
+                        aria-invalid={Boolean(urlError)}
                       />
+                      <FieldError fieldId={`${base}-url`}>{urlError}</FieldError>
                       <p id={`${base}-url-hint`} className='text-xs text-foreground-secondary'>
                         Opcional: una variable al final, {variableToken('1')}.{' '}
                         {/* The token is appended, never typed: easier than braces on a phone. */}
@@ -191,8 +210,13 @@ export function ButtonsEditor({ buttons, onChange }: ButtonsEditorProps) {
                         placeholder='+56912345678'
                         value={button.phone}
                         onChange={event => update(button.id, { phone: event.target.value })}
-                        aria-describedby={`${base}-phone-hint`}
+                        aria-describedby={describedBy(
+                          `${base}-phone-hint`,
+                          phoneError && errorIdFor(`${base}-phone`)
+                        )}
+                        aria-invalid={Boolean(phoneError)}
                       />
+                      <FieldError fieldId={`${base}-phone`}>{phoneError}</FieldError>
                       <p id={`${base}-phone-hint`} className='text-xs text-foreground-secondary'>
                         Con código de país, sin espacios.
                       </p>
@@ -209,7 +233,10 @@ export function ButtonsEditor({ buttons, onChange }: ButtonsEditorProps) {
                         id={`${base}-code`}
                         value={button.code}
                         onChange={event => update(button.id, { code: event.target.value })}
+                        aria-describedby={describedBy(codeError && errorIdFor(`${base}-code`))}
+                        aria-invalid={Boolean(codeError)}
                       />
+                      <FieldError fieldId={`${base}-code`}>{codeError}</FieldError>
                     </div>
                   ) : null}
                 </div>

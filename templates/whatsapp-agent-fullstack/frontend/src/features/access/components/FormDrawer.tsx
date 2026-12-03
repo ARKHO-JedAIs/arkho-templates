@@ -8,6 +8,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { useFocusFirstInvalid } from '@/lib/focusFirstInvalid';
 
 interface FormDrawerProps {
   open: boolean;
@@ -15,6 +16,7 @@ interface FormDrawerProps {
   title: string;
   description: ReactNode;
   submitLabel: string;
+  /** False only while busy: an invalid form stays submittable so its fields can be flagged. */
   canSubmit: boolean;
   onSubmit: () => void;
   children: ReactNode;
@@ -31,15 +33,19 @@ export function FormDrawer({
   onSubmit,
   children,
 }: FormDrawerProps) {
+  const { ref, request } = useFocusFirstInvalid<HTMLFormElement>();
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (canSubmit) onSubmit();
+    if (!canSubmit) return;
+    onSubmit();
+    // After the render that marks the invalid fields.
+    request();
   };
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className='w-full gap-0 sm:max-w-md'>
-        <form onSubmit={submit} className='flex h-full min-h-0 flex-col'>
+        <form ref={ref} noValidate onSubmit={submit} className='flex h-full min-h-0 flex-col'>
           <SheetHeader className='border-b border-border pr-12'>
             <SheetTitle>{title}</SheetTitle>
             <SheetDescription>{description}</SheetDescription>

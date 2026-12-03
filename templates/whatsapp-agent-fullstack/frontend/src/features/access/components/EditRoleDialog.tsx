@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Input } from '@/components/ui/input';
+import { FieldError, describedBy, errorIdFor } from '@/components/ui/field-error';
 import { Label } from '@/components/ui/label';
 import type { AccessRole, RoleDetailsInput } from '../types';
 import { FormDrawer } from './FormDrawer';
@@ -15,19 +16,24 @@ export function EditRoleDialog({ role, onOpenChange, onSubmit }: EditRoleDialogP
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [attempted, setAttempted] = useState(false);
 
   useEffect(() => {
     if (role) {
       setName(role.name);
       setDescription(role.description ?? '');
       setSubmitting(false);
+      setAttempted(false);
     }
   }, [role]);
 
   const valid = name.trim().length > 0;
+  const showNameError = attempted && !valid;
 
   const submit = async () => {
-    if (!role || !valid || submitting) return;
+    if (!role || submitting) return;
+    setAttempted(true);
+    if (!valid) return;
     setSubmitting(true);
     try {
       await onSubmit(role, { name: name.trim(), description: description.trim() });
@@ -44,7 +50,7 @@ export function EditRoleDialog({ role, onOpenChange, onSubmit }: EditRoleDialogP
       title='Editar el rol'
       description={`Cambia el nombre y la descripción. El identificador (${role?.id ?? ''}) no cambia, y los permisos y los usuarios del rol siguen igual.`}
       submitLabel='Guardar'
-      canSubmit={valid && !submitting}
+      canSubmit={!submitting}
       onSubmit={() => void submit()}
     >
       <div className='flex flex-col gap-2'>
@@ -54,7 +60,12 @@ export function EditRoleDialog({ role, onOpenChange, onSubmit }: EditRoleDialogP
           value={name}
           onChange={event => setName(event.target.value)}
           maxLength={60}
+          aria-invalid={showNameError}
+          aria-describedby={describedBy(showNameError && errorIdFor('edit-role-name'))}
         />
+        {showNameError ? (
+          <FieldError fieldId='edit-role-name'>Escribe un nombre para el rol.</FieldError>
+        ) : null}
       </div>
       <div className='flex flex-col gap-2'>
         <Label htmlFor='edit-role-description'>Descripción (opcional)</Label>

@@ -59,6 +59,7 @@ const KINDS: readonly MessageKind[] = [
   'system',
   'request_welcome',
   'unsupported',
+  'interactive',
   'event',
 ];
 
@@ -169,6 +170,17 @@ function toReply(kind: MessageKind, payload: Record<string, unknown>): ReplyPayl
   };
 }
 
+/**
+ * A message with buttons or a list is stored as `body [Title] [Title]`: the
+ * body and the titles, apart.
+ */
+export function interactiveParts(message: string): { body: string; buttons: string[] } {
+  const match = /(?:\s*\[[^\]\n]+\])+\s*$/.exec(message);
+  if (!match) return { body: message, buttons: [] };
+  const buttons = [...match[0].matchAll(/\[([^\]\n]+)\]/g)].map(found => (found[1] ?? '').trim());
+  return { body: message.slice(0, match.index).trimEnd(), buttons };
+}
+
 /** A stored message from the API or a realtime payload; `null` if unusable. */
 export function toChatMessage(item: unknown): ChatMessage | null {
   if (!item || typeof item !== 'object') return null;
@@ -185,11 +197,13 @@ export function toChatMessage(item: unknown): ChatMessage | null {
   const reply = toReply(kind, payload);
   const referral = toReferral(raw.referral);
   const reaction = text(record(raw.reaction).emoji);
+  const interactive = kind === 'interactive' ? interactiveParts(text(raw.message)) : undefined;
   return {
     id: text(raw.message_id) || `${timestamp}-${direction}`,
     direction,
     kind,
-    text: text(raw.message),
+    text: interactive ? interactive.body : text(raw.message),
+    ...(interactive ? { buttons: interactive.buttons } : {}),
     timestamp,
     ...(raw.sent_by === 'human' ? { sentBy: text(raw.sent_by_name) || 'Operador' } : {}),
     ...(STATUSES.includes(status) ? { status } : {}),
@@ -203,11 +217,11 @@ export function toChatMessage(item: unknown): ChatMessage | null {
     ...(kind === 'template' && text(raw.template) ? { templateName: text(raw.template) } : {}),
     ...(kind === 'template' && text(raw.language) ? { templateLanguage: text(raw.language) } : {}),
     ...(kind === 'event' ? { event: { kind: text(payload.kind), by: text(payload.by) } } : {}),
+    ...(kind === 'audio' && text(raw.transcript) ? { transcript: text(raw.transcript) } : {}),
     ...(reaction ? { reaction } : {}),
     ...(text(raw.reply_to) ? { replyTo: text(raw.reply_to) } : {}),
     ...(referral ? { referral } : {}),
     ...(raw.forwarded === true ? { forwarded: true } : {}),
-    ...(kind === 'audio' && text(raw.transcript) ? { transcript: text(raw.transcript) } : {}),
     ...(raw.deleted === true ? { deleted: true } : {}),
   };
 }

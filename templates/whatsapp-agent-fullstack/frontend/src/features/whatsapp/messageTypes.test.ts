@@ -35,6 +35,17 @@ describe('toChatMessage by type', () => {
     });
   });
 
+  it('reads the transcript of a voice note', () => {
+    const message = stored({
+      type: 'audio',
+      message: '[Audio]',
+      transcript: 'dame los datos del DHR 123',
+      media: { url: 'https://bucket/media/a1.ogg', mimeType: 'audio/ogg', voice: true },
+    });
+    expect(message.transcript).toBe('dame los datos del DHR 123');
+    expect(stored({ type: 'audio', message: '[Audio]' }).transcript).toBeUndefined();
+  });
+
   it('keeps a failed download as an error without URL', () => {
     const message = stored({
       type: 'audio',

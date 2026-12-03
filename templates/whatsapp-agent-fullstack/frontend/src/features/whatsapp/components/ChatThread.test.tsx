@@ -49,6 +49,11 @@ const messages: ChatMessage[] = [
   }),
   message(12, { type: 'system', message: 'Cambió su número' }),
   message(13, { type: 'unsupported', message: '[Tipo de mensaje no soportado]' }),
+  message(14, {
+    type: 'interactive',
+    direction: 'outbound',
+    message: '¿Qué área quieres ver? [Alimento] [Todas las áreas]',
+  }),
 ];
 
 describe('ChatThread message types', () => {
@@ -74,6 +79,10 @@ describe('ChatThread message types', () => {
     expect(screen.getByText(/SKU-1/)).toBeInTheDocument();
     expect(screen.getByText('Cambió su número')).toBeInTheDocument();
     expect(screen.getByText('Tipo de mensaje no soportado')).toBeInTheDocument();
+    // Our message with buttons or a list: its body, and each title under it.
+    expect(screen.getByText('¿Qué área quieres ver?')).toBeInTheDocument();
+    expect(screen.getByText('Todas las áreas')).toBeInTheDocument();
+    expect(screen.getAllByText('Tipo de mensaje no soportado')).toHaveLength(1);
   });
 
   it('draws takeover notices centered, with who and when', () => {
@@ -94,6 +103,23 @@ describe('ChatThread message types', () => {
     fireEvent.error(screen.getAllByRole('img', { name: 'foto' })[0]!);
     expect(onMediaExpired).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Actualizando el enlace del archivo…')).toBeInTheDocument();
+  });
+
+  it('draws a sticker without a bubble behind it', () => {
+    const sticker = message(50, {
+      type: 'sticker',
+      message: '[Sticker]',
+      media: { url: 'https://example.com/s.webp', mimeType: 'image/webp' },
+    });
+    const text = message(51, { type: 'text', message: 'hola' });
+    render(<ChatThread messages={[sticker, text]} />);
+    const stickerBubble = screen
+      .getByRole('img', { name: 'Sticker' })
+      .closest('div.relative.rounded-2xl');
+    expect(stickerBubble).toHaveClass('bg-transparent');
+    expect(stickerBubble).not.toHaveClass('bg-card', 'shadow-sm');
+    const textBubble = screen.getByText('hola').closest('div.relative.rounded-2xl');
+    expect(textBubble).toHaveClass('bg-card', 'shadow-sm');
   });
 
   it('shows the template message itself, not just its name', () => {

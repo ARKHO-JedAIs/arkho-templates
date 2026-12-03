@@ -116,6 +116,47 @@
 
 /* ===== UTILITY COMPONENTS ===== */
 @layer components {
+  /* A {parameter} of the agent instructions, shown as a chip. */
+  .instructions-variable {
+    @apply rounded bg-primary-light px-1 py-0.5 font-mono text-[0.92em] font-bold text-foreground;
+  }
+
+  /* The rich view of the agent instructions: Markdown shown as formatted text. */
+  .instructions-rich h2 {
+    @apply mb-1.5 mt-4 text-base font-bold text-foreground first:mt-0;
+  }
+  .instructions-rich h3 {
+    @apply mb-1 mt-3 text-sm font-bold text-foreground first:mt-0;
+  }
+  .instructions-rich h1 {
+    @apply mb-2 mt-4 text-lg font-bold text-foreground first:mt-0;
+  }
+  .instructions-rich p {
+    @apply my-1.5;
+  }
+  .instructions-rich ul {
+    @apply my-1.5 list-disc pl-5;
+  }
+  .instructions-rich ol {
+    @apply my-1.5 list-decimal pl-5;
+  }
+  .instructions-rich li > p {
+    @apply my-0.5;
+  }
+  .instructions-rich code {
+    @apply rounded bg-muted px-1 py-0.5 font-mono text-[0.92em];
+  }
+  .instructions-rich pre {
+    @apply my-2 rounded-lg bg-muted p-3 font-mono text-xs;
+  }
+  .instructions-rich hr {
+    @apply my-3 border-border;
+  }
+  .instructions-rich p.is-editor-empty:first-child::before {
+    @apply pointer-events-none float-left h-0 text-muted-foreground;
+    content: attr(data-placeholder);
+  }
+
   /* Page container with consistent spacing */
   .page-container {
     @apply w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   AlertCircle,
   ClipboardList,
@@ -32,6 +32,7 @@ import type {
   ReplyPayload,
 } from '../types';
 import { formatMessage } from './formatMessage';
+import { VoicePlayer } from './VoicePlayer';
 
 const card = 'flex flex-col gap-1 rounded-xl border border-border/70 bg-background/60 px-3 py-2';
 
@@ -44,10 +45,12 @@ interface MediaViewProps {
    * of asking forever.
    */
   onExpired?: () => boolean;
+  /** For an audio: the message's time and status, drawn inside the player. */
+  footer?: ReactNode;
 }
 
 /** Remount it with `key={media.url}`: a new URL starts over from loading. */
-export function MediaView({ kind, media, onExpired }: MediaViewProps) {
+export function MediaView({ kind, media, onExpired, footer }: MediaViewProps) {
   const [state, setState] = useState<'loading' | 'ready' | 'refreshing' | 'error'>('loading');
   const [open, setOpen] = useState(false);
 
@@ -138,17 +141,13 @@ export function MediaView({ kind, media, onExpired }: MediaViewProps) {
 
   if (kind === 'audio') {
     return (
-      <audio
-        controls
-        preload='metadata'
-        src={media.url}
-        onLoadedMetadata={ready}
+      <VoicePlayer
+        url={media.url}
+        voice={media.voice}
+        onReady={ready}
         onError={fail}
-        className='w-64 max-w-full'
-        aria-label={media.voice ? 'Nota de voz' : 'Audio'}
-      >
-        <track kind='captions' />
-      </audio>
+        footer={footer}
+      />
     );
   }
 

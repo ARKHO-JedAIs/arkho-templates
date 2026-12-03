@@ -12,13 +12,13 @@ export interface AgentModel {
 export interface AgentConfig {
   enabled: boolean;
   businessName: string;
-  /** The system prompt of the Bedrock prompt; may use {{variables}}. */
+  /** The system prompt of the Bedrock prompt; may use variables. */
   instructions: string;
   greeting: string;
   refusal: string;
   handoffMessage: string;
   model: AgentModel;
-  /** Value of each {{variable}} used in the instructions. */
+  /** Value of each variable used in the instructions. */
   parameters: Record<string, string>;
 }
 
@@ -108,9 +108,40 @@ export const LIMITS = {
 
 const VARIABLE = /\{\{\s*([A-Za-z][A-Za-z0-9_]{0,99})\s*\}\}/g;
 /** The user turn of the Bedrock template: not a business parameter. */
-const QUESTION_VARIABLE = 'pregunta';
+export const QUESTION_VARIABLE = 'pregunta';
+/** A valid parameter name, as the backend checks it. */
+export const PARAMETER_NAME = /^[A-Za-z][A-Za-z0-9_]{0,99}$/;
+/** How many parameters the backend keeps (used ones plus the catalog). */
+export const MAX_PARAMETERS = 30;
 
-/** The {{variables}} of a text, in order of first use. */
+export const isParameterName = (name: string) =>
+  PARAMETER_NAME.test(name) && name !== QUESTION_VARIABLE;
+
+/** The parameters the backend keeps: an empty value is dropped on save. */
+export function cleanParameters(parameters: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(parameters).filter(([, value]) => value.trim() !== ''));
+}
+
+/** Every parameter, in use or not: the ones in the text first, in order of use. */
+export function allParameterNames(
+  instructions: string,
+  parameters: Record<string, string>
+): string[] {
+  const used = variablesOf(instructions);
+  const rest = Object.keys(parameters)
+    .filter(name => !used.includes(name))
+    .sort((a, b) => a.localeCompare(b));
+  return [...used, ...rest];
+}
+
+/** How many times each variable appears in a text. */
+export function variableUses(text: string): Record<string, number> {
+  const uses: Record<string, number> = {};
+  for (const match of text.matchAll(VARIABLE)) uses[match[1]!] = (uses[match[1]!] ?? 0) + 1;
+  return uses;
+}
+
+/** The variables of a text, in order of first use. */
 export function variablesOf(text: string): string[] {
   const names: string[] = [];
   for (const match of text.matchAll(VARIABLE)) {
@@ -131,3 +162,10 @@ export function sameValue(a: unknown, b: unknown): boolean {
   }
   return true;
 }
+
+/**
+ * A variable as the agent reads it: the name between double braces. Built from two
+ * halves so no literal pair of braces appears in the sources (the template engine
+ * would read it as a token).
+ */
+export const variableToken = (name: string) => '{' + '{' + name + '}' + '}';

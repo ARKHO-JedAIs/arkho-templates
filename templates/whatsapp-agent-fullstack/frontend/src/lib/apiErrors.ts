@@ -18,6 +18,7 @@ const BY_CODE: Record<string, string> = {
   MODEL_UNAVAILABLE:
     'Ese modelo no está habilitado en la cuenta de AWS. Habilítalo en Bedrock o elige otro.',
   TOO_LONG: 'Las instrucciones son demasiado largas. Acórtalas un poco.',
+  MISSING_VARIABLE: 'Hay variables sin valor: complétalas en la pestaña Parámetros.',
   NOT_APPLIED: 'La versión se guardó pero no se aplicó al agente. Publica de nuevo.',
   NO_DRAFT: 'No hay un borrador para publicar.',
   USER_EXISTS: 'Ya existe un usuario con ese correo.',

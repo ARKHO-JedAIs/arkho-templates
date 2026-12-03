@@ -38,7 +38,16 @@ import { SettingsPanel } from './components/SettingsPanel';
 import { ParametersPanel } from './components/ParametersPanel';
 import { VersionHistory } from './components/VersionHistory';
 import { formatDate } from './format';
-import { LIMITS, sameValue, variablesOf, type AgentConfig, type AgentConfigState } from './types';
+import { AgentChecklist, agentRules } from './components/AgentChecklist';
+import { InstructionsField } from './components/InstructionsField';
+import {
+  LIMITS,
+  cleanParameters,
+  variableToken,
+  sameValue,
+  type AgentConfig,
+  type AgentConfigState,
+} from './types';
 
 type Tab = 'instructions' | 'messages' | 'parameters' | 'model' | 'settings' | 'history';
 
@@ -51,7 +60,12 @@ const TABS: { id: Tab; label: string; icon: typeof ScrollText }[] = [
   { id: 'history', label: 'Historial', icon: History },
 ];
 
-const sameConfig = (a: AgentConfig, b: AgentConfig) => sameValue(a, b);
+/** An empty parameter is dropped on save, so it does not count as a change. */
+const sameConfig = (a: AgentConfig, b: AgentConfig) =>
+  sameValue(
+    { ...a, parameters: cleanParameters(a.parameters) },
+    { ...b, parameters: cleanParameters(b.parameters) }
+  );
 
 /** The prompt in the Bedrock console (Prompt management). */
 const consoleUrl = (arn: string) => {
@@ -107,30 +121,8 @@ export function AgentConfigPage() {
   const hasDraft = Boolean(state?.draft);
   const differsFromPublished = Boolean(form && state && !sameConfig(form, state.published.config));
 
-  const problems = useMemo(() => {
-    if (!form) return [];
-    const list: string[] = [];
-    if (form.businessName.trim().length < 2) list.push('El nombre del negocio es obligatorio.');
-    if (form.instructions.trim().length < LIMITS.instructionsMin)
-      list.push(`Las instrucciones necesitan al menos ${LIMITS.instructionsMin} caracteres.`);
-    if (form.instructions.length > LIMITS.instructions)
-      list.push(`Las instrucciones superan los ${LIMITS.instructions} caracteres.`);
-    for (const [key, label] of [
-      ['greeting', 'saludo'],
-      ['refusal', 'mensaje fuera de tema'],
-      ['handoffMessage', 'mensaje de derivación'],
-    ] as const) {
-      if (!form[key].trim()) list.push(`Falta el ${label}.`);
-    }
-    const missing = variablesOf(form.instructions).filter(name => !form.parameters[name]?.trim());
-    if (missing.length > 0)
-      list.push(
-        `Falta el valor de ${missing.map(name => `{{${name}}}`).join(', ')} en Parámetros.`
-      );
-    if (form.model.maxTokens < 256 || form.model.maxTokens > 8192)
-      list.push('El largo máximo debe estar entre 256 y 8.192 tokens.');
-    return list;
-  }, [form]);
+  const rules = useMemo(() => (form ? agentRules(form) : []), [form]);
+  const problems = useMemo(() => rules.filter(rule => !rule.ok).map(rule => rule.problem), [rules]);
 
   const update = <K extends keyof AgentConfig>(key: K, value: AgentConfig[K]) =>
     setForm(current => (current ? { ...current, [key]: value } : current));
@@ -346,7 +338,7 @@ export function AgentConfigPage() {
 
       {tab === 'instructions' && (
         <div className='grid gap-4 lg:grid-cols-[1fr_320px]'>
-          <div className='flex flex-col gap-4'>
+          <div className='flex min-w-0 flex-col gap-4'>
             <div className='flex flex-col gap-1.5'>
               <Label htmlFor='agent-business'>Nombre del negocio</Label>
               <Input
@@ -356,52 +348,41 @@ export function AgentConfigPage() {
                 onChange={e => update('businessName', e.target.value)}
               />
             </div>
-            <div className='flex flex-col gap-1.5'>
-              <div className='flex items-baseline justify-between'>
-                <Label htmlFor='agent-instructions'>Instrucciones del negocio</Label>
-                <span
-                  className={cn(
-                    'text-xs',
-                    form.instructions.length > LIMITS.instructions
-                      ? 'text-destructive'
-                      : 'text-muted-foreground'
-                  )}
-                >
-                  {form.instructions.length.toLocaleString('es-CL')} /{' '}
-                  {LIMITS.instructions.toLocaleString('es-CL')}
-                </span>
-              </div>
-              <Textarea
-                id='agent-instructions'
-                value={form.instructions}
-                onChange={e => update('instructions', e.target.value)}
-                className='min-h-[420px] font-mono text-[13px] leading-relaxed'
-              />
-            </div>
+            <InstructionsField
+              value={form.instructions}
+              onChange={instructions => update('instructions', instructions)}
+              parameters={form.parameters}
+              onParametersChange={parameters => update('parameters', parameters)}
+              onManageParameters={() => setTab('parameters')}
+            />
           </div>
-          <aside className='flex flex-col gap-3 rounded-xl border border-border bg-muted/40 p-4 text-sm h-fit'>
-            <p className='font-medium text-foreground'>Cómo escribirlas</p>
-            <ol className='flex list-decimal flex-col gap-2 pl-4 text-muted-foreground'>
-              <li>
-                <span className='text-foreground'>Quién es y con quién habla:</span> rol y público.
-              </li>
-              <li>
-                <span className='text-foreground'>Qué significan los datos:</span> estados, atrasos,
-                términos del negocio.
-              </li>
-              <li>
-                <span className='text-foreground'>Cómo responder:</span> nivel de detalle, formato
-                de fechas, tono.
-              </li>
-              <li>
-                <span className='text-foreground'>Qué hacer en cada caso:</span> reglas «si pasa X,
-                haz Y».
-              </li>
-            </ol>
-            <p className='text-muted-foreground'>
-              No escribas datos que cambian (estados, posiciones): el agente los consulta en cada
-              pregunta. Las reglas de seguridad son fijas y siempre se aplican.
-            </p>
+          <aside className='flex h-fit flex-col gap-4 lg:sticky lg:top-20'>
+            <section className='flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 text-sm'>
+              <h2 className='font-semibold text-foreground'>Cómo escribirlas</h2>
+              <ol className='flex list-decimal flex-col gap-2 pl-4 text-muted-foreground'>
+                <li>
+                  <span className='text-foreground'>Quién es y con quién habla:</span> rol y
+                  público.
+                </li>
+                <li>
+                  <span className='text-foreground'>Qué significan los datos:</span> estados,
+                  atrasos, términos del negocio.
+                </li>
+                <li>
+                  <span className='text-foreground'>Cómo responder:</span> nivel de detalle, formato
+                  de fechas, tono.
+                </li>
+                <li>
+                  <span className='text-foreground'>Qué hacer en cada caso:</span> reglas «si pasa
+                  X, haz Y».
+                </li>
+              </ol>
+              <p className='text-muted-foreground'>
+                No escribas datos que cambian (estados, posiciones): el agente los consulta en cada
+                pregunta. Las reglas de seguridad son fijas y siempre se aplican.
+              </p>
+            </section>
+            <AgentChecklist rules={rules} />
           </aside>
         </div>
       )}
@@ -435,11 +416,36 @@ export function AgentConfigPage() {
       )}
 
       {tab === 'parameters' && (
-        <ParametersPanel
-          instructions={form.instructions}
-          parameters={form.parameters}
-          onChange={parameters => update('parameters', parameters)}
-        />
+        <div className='grid gap-4 lg:grid-cols-[1fr_320px]'>
+          <ParametersPanel
+            instructions={form.instructions}
+            parameters={form.parameters}
+            onChange={parameters => update('parameters', parameters)}
+          />
+          <aside className='flex h-fit flex-col gap-4 lg:sticky lg:top-20'>
+            <section className='flex flex-col gap-2 rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground'>
+              <h2 className='font-semibold text-foreground'>Cómo funcionan</h2>
+              <p>
+                Son datos del negocio que cambian de vez en cuando: minutos de tolerancia, horarios,
+                nombres. El agente reemplaza cada{' '}
+                <span className='instructions-variable'>{variableToken('nombre')}</span> de las
+                instrucciones por su valor en cada respuesta.
+              </p>
+              <p>
+                <span className='text-foreground'>Para usarlo:</span> en Instrucciones, pulsa{' '}
+                <span className='text-foreground'>Parámetro</span> en la barra, o escribe{' '}
+                <code className='rounded bg-muted px-1 text-foreground'>{'{'}</code> en la vista de
+                texto con símbolos y elígelo.
+              </p>
+              <p>
+                <span className='text-foreground'>En uso</span> necesitan valor para publicar.{' '}
+                <span className='text-foreground'>Sin usar</span> quedan guardados para insertarlos
+                cuando quieras; el agente no los ve.
+              </p>
+            </section>
+            <AgentChecklist rules={rules} />
+          </aside>
+        </div>
       )}
 
       {tab === 'model' && (
@@ -452,7 +458,7 @@ export function AgentConfigPage() {
         <VersionHistory current={published.version} onRestored={load} onError={handleError} />
       )}
 
-      {problems.length > 0 && tab !== 'history' && (
+      {problems.length > 0 && (tab === 'messages' || tab === 'model') && (
         <ul className='list-disc pl-5 text-xs text-warning'>
           {problems.map(problem => (
             <li key={problem}>{problem}</li>

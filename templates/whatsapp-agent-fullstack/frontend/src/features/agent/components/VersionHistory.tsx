@@ -29,7 +29,12 @@ import {
   rollbackTo,
 } from '../agentConfigService';
 import { formatDate } from '../format';
-import type { AgentVersion, AgentVersionSummary, ConsoleVersion } from '../types';
+import {
+  variableToken,
+  type AgentVersion,
+  type AgentVersionSummary,
+  type ConsoleVersion,
+} from '../types';
 
 interface VersionHistoryProps {
   /** The version the agent uses now. */
@@ -258,7 +263,7 @@ export function VersionHistory({ current, onRestored, onError }: VersionHistoryP
                 <p>
                   <span className='font-medium'>Parámetros:</span>{' '}
                   {Object.entries(viewing.config.parameters)
-                    .map(([name, value]) => `{{${name}}} = ${value}`)
+                    .map(([name, value]) => `${variableToken(name)} = ${value}`)
                     .join(' · ')}
                 </p>
               )}

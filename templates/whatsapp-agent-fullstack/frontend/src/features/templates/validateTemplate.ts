@@ -448,6 +448,34 @@ export function validateTemplate(draft: TemplateDraft): ValidationResult {
   return { results, errors, warnings, valid: errors.length === 0 };
 }
 
+type ButtonField = 'text' | 'url' | 'phone' | 'code';
+
+/** What is wrong with one button, by field, in Spanish; empty when it is fine. Mirrors the button rules above. */
+export function buttonProblems(button: DraftButton): Partial<Record<ButtonField, string>> {
+  const problems: Partial<Record<ButtonField, string>> = {};
+  if (!button.text.trim()) problems.text = 'Escribe el texto del botón.';
+  else if (button.text.length > L.buttonTextMax) {
+    problems.text = `Máximo ${L.buttonTextMax} caracteres.`;
+  }
+  if (button.type === 'URL') {
+    const found = [...new Set(urlProblems(button.url))].join(' ');
+    if (found) problems.url = found;
+  }
+  if (
+    button.type === 'PHONE_NUMBER' &&
+    !(button.phone.length <= L.phoneMax && PHONE_PATTERN.test(button.phone))
+  ) {
+    problems.phone = 'Escribe un número con código de país. Ejemplo: +56912345678.';
+  }
+  if (button.type === 'COPY_CODE') {
+    if (!button.code.trim()) problems.code = 'Escribe un código de ejemplo.';
+    else if (button.code.length > L.copyCodeExampleMax) {
+      problems.code = `Máximo ${L.copyCodeExampleMax} caracteres.`;
+    }
+  }
+  return problems;
+}
+
 function urlProblems(url: string): string[] {
   const problems: string[] = [];
   if (!url.trim()) return ['Falta la dirección.'];
