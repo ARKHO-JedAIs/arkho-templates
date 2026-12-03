@@ -6,8 +6,8 @@ import { VoicePlayer, clock, waveform } from './VoicePlayer';
 describe('VoicePlayer', () => {
   it('draws the same waveform for the same file, whatever its signed URL', () => {
     const bars = waveform('https://bucket/outbound/a.mp3');
-    expect(bars).toHaveLength(36);
-    expect(bars.every(height => height >= 0.2 && height <= 1)).toBe(true);
+    expect(bars).toHaveLength(40);
+    expect(bars.every(height => height >= 0.15 && height <= 1)).toBe(true);
     expect(waveform('https://bucket/outbound/a.mp3')).toEqual(bars);
     expect(waveform('https://bucket/outbound/b.mp3')).not.toEqual(bars);
   });

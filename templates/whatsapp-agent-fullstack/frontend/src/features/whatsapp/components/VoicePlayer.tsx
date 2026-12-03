@@ -2,23 +2,32 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Mic, Pause, Play } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-const BARS = 36;
+const BARS = 40;
 const SPEEDS = [1, 1.5, 2] as const;
 
 /**
- * Bar heights (0.2 to 1) that look like a voice note's waveform. Reading the
+ * Bar heights (0.15 to 1) that look like a voice note's waveform. Reading the
  * real one would mean downloading and decoding the whole file, which a
  * presigned media URL does not allow from the browser (no CORS), so the shape
  * is derived from the URL's file name: the same audio always draws the same.
+ * Speech is drawn as it sounds: the loudness wanders from bar to bar instead of
+ * jumping, with short pauses between words and a softer start and end.
  */
 export function waveform(seed: string, bars = BARS): number[] {
   let state = 0;
   for (const char of seed) state = (state * 31 + char.charCodeAt(0)) >>> 0;
-  return Array.from({ length: bars }, (_, index) => {
+  const next = () => {
     state = (state * 1103515245 + 12345) >>> 0;
-    const random = (state >>> 8) / 0x1000000;
-    const envelope = Math.sin((Math.PI * (index + 0.5)) / bars) * 0.55 + 0.45;
-    return Math.max(0.2, Math.min(1, envelope * (0.45 + random * 0.75)));
+    return (state >>> 8) / 0x1000000;
+  };
+  let level = 0.55;
+  return Array.from({ length: bars }, (_, index) => {
+    level = Math.max(0.2, Math.min(1, level + (next() - 0.5) * 0.85));
+    const pause = next() < 0.08;
+    const jitter = 0.78 + next() * 0.22;
+    const taper = Math.min(1, 0.55 + 0.15 * Math.min(index, bars - 1 - index));
+    const height = pause ? 0.15 + next() * 0.08 : level * jitter * taper;
+    return Math.round(Math.max(0.15, Math.min(1, height)) * 1000) / 1000;
   });
 }
 
@@ -142,7 +151,7 @@ export function VoicePlayer({ url, voice, onReady, onError, footer }: VoicePlaye
               toggle();
             }
           }}
-          className='relative flex h-7 cursor-pointer items-center gap-[2px] rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+          className='relative flex h-8 cursor-pointer items-center justify-between rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
         >
           {bars.map((height, index) => (
             <span
@@ -150,16 +159,16 @@ export function VoicePlayer({ url, voice, onReady, onError, footer }: VoicePlaye
               aria-hidden
               style={{ height: `${Math.round(height * 100)}%` }}
               className={cn(
-                'w-[3px] flex-1 rounded-full transition-colors',
+                'w-[3px] shrink-0 rounded-full transition-colors duration-150',
                 (index + 0.5) / bars.length <= progress
-                  ? 'bg-foreground-secondary'
-                  : 'bg-foreground-secondary/35'
+                  ? 'bg-primary'
+                  : 'bg-foreground-secondary/30'
               )}
             />
           ))}
           <span
             aria-hidden
-            className='absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary'
+            className='absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary shadow ring-2 ring-card'
             style={{ left: `${progress * 100}%` }}
           />
         </div>
