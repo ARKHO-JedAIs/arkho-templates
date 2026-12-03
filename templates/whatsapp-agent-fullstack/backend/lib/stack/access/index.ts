@@ -32,11 +32,12 @@ export const DEVELOPER_GROUP = 'developer';
  * Roles and permissions (common.access in the python-common layer):
  *
  * - the access-control table: what each role may see (menu) and do (actions);
- * - the hidden `developer` group (admin and member live in UsersFactory);
+ * - the hidden `developer` group (admin lives in UsersFactory);
  * - the seed, run on deploy: default permissions where missing, the
- *   DEVELOPER_EMAILS users in developer, and `member` for users with no role;
- * - GET /me/permissions, which the frontend builds its sidebar from;
- * - the roles API (/admin/access): create roles and edit their permissions;
+ *   DEVELOPER_EMAILS users in developer (a user with no role has no access);
+ * - GET /me/permissions, which the frontend builds its sidebar from (with the saved menu layout);
+ * - the roles API (/admin/access): create roles, edit their permissions, sync
+ *   the pages the frontend declares and save the sidebar structure;
  * - the AppSync Lambda authorizer of the realtime channel, so any role with
  *   the `whatsapp` page gets live updates.
  *
@@ -79,7 +80,7 @@ export class AccessFactory extends Construct {
 
     const seed = new LambdaConstruct(this, 'SeedLambda', {
       functionName: `${prefix}-access-seed`,
-      description: 'Seeds the default roles and assigns developer and member groups',
+      description: 'Seeds the default roles and assigns the developer group',
       code: Code.fromAsset('src/lambda/access/seed'),
       handler: 'index.handler',
       runtime: PYTHON_RUNTIME,
@@ -140,6 +141,9 @@ export class AccessFactory extends Construct {
       { path: '/admin/access/roles', method: 'POST' },
       { path: '/admin/access/roles/{role}', method: 'PUT' },
       { path: '/admin/access/roles/{role}', method: 'DELETE' },
+      { path: '/admin/access/pages', method: 'POST' },
+      { path: '/admin/access/menu', method: 'PUT' },
+      { path: '/admin/access/menu', method: 'DELETE' },
     ]) {
       apiFactory.restApi.addRoute({ ...route, lambda: rolesAdmin.function });
     }
@@ -169,7 +173,7 @@ export class AccessFactory extends Construct {
     fn.addEnvironment('ACCESS_TABLE_NAME', this.table.tableName);
   }
 
-  /** Runs the seed only after these exist (the admin and member groups). */
+  /** Runs the seed only after these exist (the admin group). */
   public seedAfter(...constructs: IConstruct[]): void {
     this.seedTrigger.executeAfter(...constructs);
   }

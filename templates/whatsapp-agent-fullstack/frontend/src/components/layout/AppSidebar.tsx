@@ -2,6 +2,8 @@ import * as React from 'react';
 import { Home, PanelLeftClose, PanelLeftOpen, Settings } from 'lucide-react';
 import { Sidebar, SidebarContent, SidebarRail, useSidebar } from '@/components/ui/sidebar';
 import { sections } from '@/app/sections';
+import { menuIcon } from '@/lib/access/menuIcons';
+import { layoutSections } from '@/lib/access/menuTree';
 import { isSectionAllowed, usePermissionsStore } from '@/lib/access/permissions';
 import useAuthStore, { selectIsAdmin, selectIsDeveloper } from '@/lib/stores/useAuthStore';
 import { NavMain, isNavGroup, type NavEntry, type NavGroup } from './NavMain';
@@ -22,7 +24,9 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
   // in src/router/routes.tsx, and the backend checks every call again. The filter runs per section, before
   // grouping, so a group whose children are all hidden never appears.
   const navMain: NavEntry[] = [{ title: 'Inicio', url: '/', icon: Home }];
-  for (const section of sections) {
+  // The arrangement an administrator saved (menus and their pages) wins over the code's order.
+  const arranged = layoutSections(sections, permissions?.layout ?? null);
+  for (const section of arranged.sections) {
     if (!isSectionAllowed(section, permissions, { isAdmin, isDeveloper })) continue;
     const link = { title: section.label, url: section.path, icon: section.icon };
     if (!section.group) {
@@ -37,7 +41,10 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
     else
       navMain.push({
         title: section.group,
-        icon: GROUP_ICONS[section.group] ?? section.icon,
+        icon:
+          menuIcon(arranged.groupIcons[section.group]) ??
+          GROUP_ICONS[section.group] ??
+          section.icon,
         items: [link],
       });
   }

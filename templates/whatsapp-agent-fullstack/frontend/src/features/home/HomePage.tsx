@@ -1,4 +1,4 @@
-import { ShieldAlert } from 'lucide-react';
+import { Lock, ShieldAlert } from 'lucide-react';
 import { sections } from '@/app/sections';
 import { isSectionAllowed, usePermissionsStore } from '@/lib/access/permissions';
 import useAuthStore, { selectIsAdmin, selectIsDeveloper } from '@/lib/stores/useAuthStore';
@@ -22,6 +22,20 @@ export default function HomePage() {
   return (
     <div className='flex flex-col gap-6'>
       <HomeIntro name={user?.name} conversationsPath={inbox?.path} />
+
+      {/* A first sign-in has no role yet: it sees nothing until an admin assigns one. */}
+      {permissions && !isAdmin && !isDeveloper && permissions.menu.length === 0 && (
+        <div className='flex items-start gap-3 rounded-xl border border-border bg-card p-4'>
+          <Lock className='h-5 w-5 shrink-0 text-muted-foreground' aria-hidden />
+          <div className='text-sm text-foreground'>
+            <p className='font-semibold'>Tu cuenta aún no tiene acceso</p>
+            <p className='mt-0.5 text-muted-foreground'>
+              Pídele a un administrador que te asigne un rol. Cuando lo haga, cierra sesión y vuelve
+              a entrar para ver tus páginas.
+            </p>
+          </div>
+        </div>
+      )}
 
       {isMockAuth && (
         <div className='flex items-start gap-3 rounded-xl border border-warning bg-warning-light p-4'>

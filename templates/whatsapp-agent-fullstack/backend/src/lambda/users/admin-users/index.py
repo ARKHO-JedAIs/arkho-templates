@@ -10,17 +10,19 @@ One function for every route under /admin/users (UsersFactory):
     DELETE /admin/users/{username}            delete
     GET    /admin/roles                       the roles the caller may assign
 
-Roles are Cognito groups: `developer` (hidden), `admin` and `member`.
+Roles are Cognito groups: `developer` (hidden), `admin` and the ones made from the web.
 
 With the access-control table (ACCESS_TABLE_NAME, common.access):
 - the routes need `users.manage` (GET /admin/roles needs `users.assign_roles`);
 - a caller only assigns the roles common.access.assignable_roles gives them:
-  a developer every role, an admin admin and member;
+  a developer every role, an admin admin and the ones made from the web;
 - only a developer sees, edits, disables, resets or deletes a developer;
 - a user whose roles change is signed out everywhere, so their next sign-in
   carries the new roles.
 Without it, only members of ADMIN_GROUP may call it (any signed-in user when
-it is empty) and the roles are admin and member.
+it is empty) and the only role is admin.
+
+A user created with no roles has no access until an admin assigns one.
 
 Nobody may disable, delete or change the roles of their own account, so an
 admin can never lock themselves out.
@@ -47,11 +49,10 @@ logger = get_logger(__name__)
 
 USER_POOL_ID = os.environ.get("USER_POOL_ID", "")
 ADMIN_GROUP = os.environ.get("ADMIN_GROUP", "")
-MEMBER_GROUP = os.environ.get("MEMBER_GROUP", "member")
 DEVELOPER_GROUP = os.environ.get("DEVELOPER_GROUP", "developer")
 # The system roles may sit in groups named otherwise; a role created from the
 # web is a group named like its id (see role_groups()).
-SYSTEM_GROUPS = {"developer": DEVELOPER_GROUP, "admin": ADMIN_GROUP or "admin", "member": MEMBER_GROUP}
+SYSTEM_GROUPS = {"developer": DEVELOPER_GROUP, "admin": ADMIN_GROUP or "admin"}
 
 cognito = boto3.client("cognito-idp")
 
@@ -102,7 +103,7 @@ def assignable(event: dict) -> list[str]:
     if access_enabled():
         known = role_groups()
         return [role for role in access.assignable_roles(caller(event)["groups"]) if role in known]
-    return ["admin", "member"]
+    return ["admin"]
 
 
 def caller_is_developer(event: dict) -> bool:
@@ -236,8 +237,8 @@ def create_user(event: dict, body: dict) -> dict:
         )["User"]
     except cognito.exceptions.UsernameExistsException as error:
         raise ApiError(409, "USER_EXISTS", "A user with that email already exists") from error
-    roles = roles_of(event, body) or ["member"]
-    set_roles(created["Username"], roles, assignable(event) or ["member"])
+    roles = roles_of(event, body) or []
+    set_roles(created["Username"], roles, assignable(event))
     return to_user(created)
 
 

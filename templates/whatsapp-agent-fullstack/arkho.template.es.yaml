@@ -262,7 +262,7 @@ nextSteps:
   - "# WhatsAppEventsGraphqlUrl -> frontend/.env VITE_APPSYNC_URL (la bandeja se actualiza en vivo)"
   - "# UserPoolId y el id del app client -> frontend/.env, y luego pon el inicio de sesión en cognito"
   - "## ROLES, DASHBOARD Y VOZ"
-  - "# Configuración > Roles y permisos: crea roles y elige sus páginas y acciones; docs/ACCESS.md"
+  - "# Configuración > Roles y permisos: crea roles (como copia de otro), elige sus páginas y acciones y ordena el menú; docs/ACCESS.md"
   - "# Dashboard > Uso y costos: mensajes, turnos del agente y costo estimado"
   - "# VOICE_PROVIDER=polly en backend/.env y VITE_VOICE_PROVIDER en frontend/.env (si se eligió voz)"
   - "# Configuración > Voz: voz de Polly, idioma de Transcribe y cuándo responder con audio"

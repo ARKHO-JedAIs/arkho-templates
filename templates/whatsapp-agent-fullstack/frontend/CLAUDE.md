@@ -131,6 +131,15 @@ section is creating its folder; removing one is deleting it. Never import a
 feature page directly into the router — that is what made deleting a section
 break the build.
 
+**A section is also a permission.** `menu: 'reportes'` in `section.tsx` is the page id
+the backend grants to roles: the route and the sidebar entry follow it, and the page
+shows up by itself in Configuración > Roles y permisos (a developer reaches every page;
+the rest start for administrators only). Where it sits in the sidebar is arranged in
+that screen, in *Estructura del menú*: main menus made there and pages dragged inside.
+`group` in `section.tsx` is only the default menu while no structure is saved; a page
+added later lands at the top level until someone arranges it. The API behind the page
+must check the same id (`access.allowed(event, "reportes")`).
+
 **`section.tsx` names its page, never imports it.** It carries metadata only
 (path, label, icon, order) plus `load: () => import('./XxxPage')`. That
 `import()` is the cut point that puts the page in its own chunk. A static import

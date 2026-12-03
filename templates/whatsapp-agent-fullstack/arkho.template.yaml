@@ -5,9 +5,9 @@ name: whatsapp-agent-fullstack
 title: WhatsApp Agent Fullstack
 description: >
   whatsapp-fullstack plus everything to run the AI agent from the web: roles
-  and permissions (a hidden developer role, admin and member, Microsoft Entra
-  ID users entering as member, per-role pages and actions in DynamoDB, realtime
-  authorized per permission) and the Agente IA screen, a prompt manager on
+  and permissions (a hidden developer role and admin, more roles from the web,
+  no access without a role, per-role pages and actions in DynamoDB, an
+  arrangeable sidebar) and the Agente IA screen, a prompt manager on
   Amazon Bedrock Prompt Management (instructions, model, inference parameters
   and variables, draft, versions with author, rollback and AWS console
   sync). Generate both, or only one.
@@ -360,7 +360,7 @@ parameters:
 
   # The hidden developer role: the deploy puts these users in it. They see
   # every screen, including Agente IA, and are the only ones who can make
-  # someone else a developer. Admin and member are always created.
+  # someone else a developer. Admin is always created.
   - name: developer_emails
     type: string
     group: Access
@@ -507,7 +507,7 @@ nextSteps:
   - "# WhatsAppEventsGraphqlUrl -> frontend/.env VITE_APPSYNC_URL (the inbox updates live)"
   - "# UserPoolId and the app client id -> frontend/.env, then set the sign-in to cognito"
   - "## ROLES, DASHBOARD AND VOICE"
-  - "# Configuración > Roles y permisos: create roles and pick their pages and actions; docs/ACCESS.md"
+  - "# Configuración > Roles y permisos: create roles (as a copy of another), pick their pages and actions and arrange the menu; docs/ACCESS.md"
   - "# Dashboard > Uso y costos: messages, agent turns and estimated cost"
   - "# VOICE_PROVIDER=polly in backend/.env and VITE_VOICE_PROVIDER in frontend/.env (if voice was chosen)"
   - "# Configuración > Voz: Polly voice, Transcribe language and when to answer with audio"

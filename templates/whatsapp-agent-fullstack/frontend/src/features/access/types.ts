@@ -1,3 +1,5 @@
+import type { MenuLayout } from '@/lib/access/menuLayout';
+
 export interface RolePermissions {
   menu: string[];
   actions: string[];
@@ -21,6 +23,8 @@ export interface CatalogItem {
 
 /** GET /admin/access */
 export interface AccessOverview {
+  /** The saved sidebar arrangement, or null while it follows the code. */
+  layout?: MenuLayout | null;
   roles: AccessRole[];
   menu: CatalogItem[];
   actions: CatalogItem[];

@@ -89,10 +89,9 @@ describe('MainStack', () => {
     }
   });
 
-  it('wires only the pre-token trigger, which gives member to users with no role', () => {
+  it('wires no Cognito trigger: a user with no role has no access', () => {
     const pools = Object.values(getTemplate().findResources('AWS::Cognito::UserPool'));
-    const config = pools[0]?.Properties?.LambdaConfig ?? {};
-    expect(Object.keys(config)).toEqual(['PreTokenGeneration']);
+    expect(pools[0]?.Properties?.LambdaConfig).toBeUndefined();
   });
 
   it('creates the access-control table, the hidden developer group and the seed', () => {
@@ -127,6 +126,11 @@ describe('MainStack', () => {
       Environment: { Variables: Match.objectLike({ ACCESS_TABLE_NAME: Match.anyValue() }) },
     });
     template.hasResourceProperties('AWS::ApiGateway::Resource', { PathPart: 'access' });
+    for (const part of ['pages', 'menu']) {
+      template.hasResourceProperties('AWS::ApiGateway::Resource', { PathPart: part });
+    }
+    template.hasResourceProperties('AWS::ApiGateway::Method', { HttpMethod: 'PUT' });
+    template.hasResourceProperties('AWS::ApiGateway::Method', { HttpMethod: 'DELETE' });
     template.hasResourceProperties('AWS::IAM::Policy', {
       PolicyDocument: {
         Statement: Match.arrayWith([

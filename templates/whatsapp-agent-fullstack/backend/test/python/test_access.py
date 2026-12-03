@@ -1,5 +1,5 @@
 """Roles and permissions: common.access, the role rules of admin-users, the
-pre-token trigger, the realtime authorizer and the WhatsApp permission checks.
+realtime authorizer and the WhatsApp permission checks.
 
 Run from the backend root: python -m unittest discover -s test/python -v
 """
@@ -57,11 +57,7 @@ class AccessTest(unittest.TestCase):
         self.assertTrue(access.has(["admin"], "users.manage"))
         self.assertTrue(access.has(["admin"], "templates.manage"))
         self.assertFalse(access.has(["admin"], "agent.model"))
-        self.assertTrue(access.has(["member"], "whatsapp.reply"))
-        self.assertFalse(access.has(["member"], "agent"))
-        self.assertFalse(access.has(["member"], "templates"))
-        self.assertFalse(access.has(["member"], "templates.send"))
-        self.assertFalse(access.has(["member"], "users.manage"))
+        self.assertFalse(access.has(["admin"], "agent"))
 
     def test_developer_has_everything_whatever_the_table_says(self):
         self.table.return_value = FakeTable({"ROLE#developer": {"menu": [], "actions": []}})
@@ -69,24 +65,68 @@ class AccessTest(unittest.TestCase):
         self.assertEqual(permissions["menu"], list(access.MENUS))
         self.assertEqual(permissions["actions"], list(access.ACTIONS))
 
-    def test_no_role_or_only_a_provider_group_is_member(self):
-        self.assertEqual(access.roles_of([]), ["member"])
-        self.assertEqual(access.roles_of(["us-east-1_abc_EntraID"]), ["member"])
-        self.assertEqual(access.roles_of(["us-east-1_abc_EntraID", "admin"]), ["admin"])
-        self.assertTrue(access.has(["us-east-1_abc_EntraID"], "whatsapp"))
+    def test_developer_is_a_wildcard_for_pages_and_actions_even_unknown_ones(self):
+        self.assertTrue(access.has(["developer"], "brand_new_page"))
+        self.assertTrue(access.has(["developer"], "reports.export"))
+        self.assertTrue(access.allowed(event_for("developer"), "brand_new_page"))
+        self.assertFalse(access.has(["admin"], "brand_new_page"))
+        self.assertNotIn("brand_new_page", access.permissions_for(["developer"])["menu"])
 
-    def test_the_table_overrides_the_defaults_and_unknown_ids_are_dropped(self):
+    def test_no_role_or_only_a_provider_group_has_no_access(self):
+        self.assertEqual(access.roles_of([]), [])
+        self.assertEqual(access.roles_of(None), [])
+        self.assertEqual(access.roles_of(["us-east-1_abc_EntraID"]), [])
+        self.assertEqual(access.roles_of(["us-east-1_abc_EntraID", "admin"]), ["admin"])
+        self.assertEqual(access.permissions_for([]), {"roles": [], "menu": [], "actions": []})
+        self.assertEqual(access.permissions_for(["us-east-1_abc_EntraID"]), {"roles": [], "menu": [], "actions": []})
+        for permission in ("whatsapp", "whatsapp.reply", "users.manage"):
+            self.assertFalse(access.has([], permission))
+            self.assertFalse(access.has(["us-east-1_abc_EntraID"], permission))
+
+    def test_the_table_overrides_the_defaults_and_unknown_actions_are_dropped(self):
         self.table.return_value = FakeTable(
-            {"ROLE#member": {"menu": ["whatsapp", "templates", "bogus"], "actions": ["templates.send", "nope"]}}
+            {"ROLE#supervisor": {"menu": ["whatsapp", "templates", "Bad Id"], "actions": ["templates.send", "nope"]}}
         )
-        permissions = access.permissions_for(["member"])
+        permissions = access.permissions_for(["supervisor"])
         self.assertEqual(permissions["menu"], ["whatsapp", "templates"])
         self.assertEqual(permissions["actions"], ["templates.send"])
+
+    def test_unknown_page_ids_are_kept_and_sorted_after_the_known_ones(self):
+        self.table.return_value = FakeTable(
+            {"ROLE#supervisor": {"menu": ["zeta_page", "reports", "whatsapp", "alpha_page"], "actions": []}}
+        )
+        permissions = access.permissions_for(["supervisor"])
+        self.assertEqual(permissions["menu"], ["whatsapp", "alpha_page", "reports", "zeta_page"])
+        self.assertTrue(access.has(["supervisor"], "reports"))
+
+    def test_register_menu_defaults_to_the_admin_role_only(self):
+        self.addCleanup(access.MENUS.pop, "reportes", None)
+        self.addCleanup(lambda: access.DEFAULT_PERMISSIONS[access.ADMIN]["menu"].remove("reportes"))
+        access.register_menu("reportes", "Reportes")
+        self.assertEqual(access.MENUS["reportes"], "Reportes")
+        self.assertIn("reportes", access.DEFAULT_PERMISSIONS[access.ADMIN]["menu"])
+        self.assertEqual(list(access.DEFAULT_PERMISSIONS), [access.ADMIN])
+
+    def test_menu_layout_is_read_cached_and_cleared(self):
+        nodes = [{"type": "page", "id": "whatsapp"}]
+        table = FakeTable({"MENU": {"nodes": nodes}})
+        self.table.return_value = table
+        self.assertEqual(access.menu_layout(), {"nodes": nodes})
+        table.items.clear()
+        self.assertEqual(access.menu_layout(), {"nodes": nodes})
+        access.clear_cache()
+        self.assertIsNone(access.menu_layout())
+
+    def test_menu_layout_is_none_without_a_table_or_when_unreadable(self):
+        self.assertIsNone(access.menu_layout())
+        access.clear_cache()
+        self.table.return_value = FakeTable(fail=True)
+        self.assertIsNone(access.menu_layout())
 
     def test_an_unreadable_table_falls_back_to_the_defaults(self):
         self.table.return_value = FakeTable(fail=True)
         self.assertTrue(access.has(["admin"], "users.manage"))
-        self.assertFalse(access.has(["member"], "users.manage"))
+        self.assertFalse(access.has(["supervisor"], "users.manage"))
 
     def test_a_custom_role_gets_what_the_table_gives_it(self):
         self.table.return_value = FakeTable({"ROLE#supervisor": {"menu": ["whatsapp"], "actions": ["whatsapp.reply"]}})
@@ -95,15 +135,20 @@ class AccessTest(unittest.TestCase):
         self.assertFalse(access.has(["unknown-role"], "whatsapp"))
 
     def test_assignable_roles(self):
-        self.assertEqual(access.assignable_roles(["developer"]), ["developer", "admin", "member"])
-        self.assertEqual(access.assignable_roles(["admin"]), ["admin", "member"])
-        self.assertEqual(access.assignable_roles(["member"]), [])
+        self.assertEqual(access.assignable_roles(["developer"]), ["developer", "admin"])
+        self.assertEqual(access.assignable_roles(["admin"]), ["admin"])
+        self.assertEqual(access.assignable_roles(["supervisor"]), [])
+        self.assertEqual(access.assignable_roles([]), [])
 
     def test_whatsapp_routes_check_the_permission_when_the_table_is_set(self):
+        self.table.return_value = FakeTable(
+            {"ROLE#supervisor": {"menu": ["whatsapp"], "actions": ["whatsapp.reply"]}}
+        )
         with mock.patch.dict(os.environ, {"ACCESS_TABLE_NAME": "access"}):
-            self.assertTrue(http.is_allowed(event_for("member"), "whatsapp"))
-            self.assertTrue(http.is_allowed(event_for("member"), "whatsapp.reply"))
-            self.assertFalse(http.is_allowed(event_for("member"), "templates.send"))
+            self.assertTrue(http.is_allowed(event_for("supervisor"), "whatsapp"))
+            self.assertTrue(http.is_allowed(event_for("supervisor"), "whatsapp.reply"))
+            self.assertFalse(http.is_allowed(event_for("supervisor"), "templates.send"))
+            self.assertFalse(http.is_allowed(event_for(""), "whatsapp"))
             self.assertTrue(http.is_allowed(event_for("admin"), "templates.manage"))
             self.assertTrue(http.is_allowed(event_for("developer"), "templates.manage"))
 
@@ -120,7 +165,7 @@ class AdminUsersRolesTest(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         self.module, self.cognito = users_support.load_handler("admin")
-        self.groups_of = {"dev@x": ["developer"], "boss@x": ["admin"], "ana@x": ["member"]}
+        self.groups_of = {"dev@x": ["developer"], "boss@x": ["admin"], "ana@x": []}
         self.cognito.admin_list_groups_for_user.side_effect = lambda UserPoolId, Username: {
             "Groups": [{"GroupName": g} for g in self.groups_of.get(Username, [])]
         }
@@ -128,15 +173,18 @@ class AdminUsersRolesTest(unittest.TestCase):
     def call(self, method, resource, username="", body=None, groups="admin"):
         return self.module.handler(users_support.request(method, resource, username, body, groups), None)
 
-    def test_admin_is_offered_admin_and_member_only(self):
+    def test_admin_is_offered_the_visible_roles_only(self):
         response = self.call("GET", "/admin/roles")
-        self.assertEqual([role["id"] for role in users_support.data(response)], ["admin", "member"])
+        self.assertEqual([role["id"] for role in users_support.data(response)], ["admin"])
         response = self.call("GET", "/admin/roles", groups="developer")
-        self.assertEqual([role["id"] for role in users_support.data(response)], ["developer", "admin", "member"])
+        self.assertEqual([role["id"] for role in users_support.data(response)], ["developer", "admin"])
 
-    def test_member_cannot_manage_users(self):
-        self.assertEqual(self.call("GET", "/admin/users", groups="member")["statusCode"], 403)
-        self.assertEqual(self.call("GET", "/admin/roles", groups="member")["statusCode"], 403)
+    def test_a_role_without_user_permissions_cannot_manage_users(self):
+        self.assertEqual(self.call("GET", "/admin/users", groups="supervisor")["statusCode"], 403)
+        self.assertEqual(self.call("GET", "/admin/roles", groups="supervisor")["statusCode"], 403)
+
+    def test_a_user_with_no_role_cannot_manage_users(self):
+        self.assertEqual(self.call("GET", "/admin/users", groups="")["statusCode"], 403)
 
     def test_admin_does_not_see_developers(self):
         self.cognito.list_users.return_value = {
@@ -168,52 +216,18 @@ class AdminUsersRolesTest(unittest.TestCase):
         response = self.call("PATCH", "/admin/users/{username}", "ana@x", {"roles": ["developer"]}, groups="developer")
         self.assertEqual(response["statusCode"], 204)
         self.cognito.admin_add_user_to_group.assert_called_once_with(UserPoolId="pool", Username="ana@x", GroupName="developer")
-        self.cognito.admin_remove_user_from_group.assert_called_once_with(UserPoolId="pool", Username="ana@x", GroupName="member")
+        self.cognito.admin_remove_user_from_group.assert_not_called()
         self.cognito.admin_user_global_sign_out.assert_called_once_with(UserPoolId="pool", Username="ana@x")
 
     def test_same_roles_do_not_sign_out(self):
-        self.call("PATCH", "/admin/users/{username}", "ana@x", {"roles": ["member"]})
+        self.call("PATCH", "/admin/users/{username}", "ana@x", {"roles": []})
         self.cognito.admin_user_global_sign_out.assert_not_called()
 
-    def test_admin_promotes_a_member_to_admin(self):
+    def test_admin_gives_admin_to_a_user_with_no_role(self):
         response = self.call("PATCH", "/admin/users/{username}", "ana@x", {"roles": ["admin"]})
         self.assertEqual(response["statusCode"], 204)
         self.cognito.admin_add_user_to_group.assert_called_once_with(UserPoolId="pool", Username="ana@x", GroupName="admin")
         self.cognito.admin_user_global_sign_out.assert_called_once()
-
-
-class PreTokenTest(unittest.TestCase):
-    def setUp(self):
-        self.cognito = mock.MagicMock()
-        sys.modules.setdefault("boto3", types.ModuleType("boto3"))
-        with mock.patch.object(sys.modules["boto3"], "client", mock.MagicMock(return_value=self.cognito), create=True):
-            self.module = load(ROOT / "src" / "lambda" / "access" / "pre-token" / "index.py", "pre_token")
-
-    def event(self, groups):
-        return {
-            "userPoolId": "pool",
-            "userName": "EntraID_abc",
-            "request": {"groupConfiguration": {"groupsToOverride": groups}},
-            "response": {},
-        }
-
-    def test_a_user_without_role_gets_member_in_this_token(self):
-        result = self.module.handler(self.event(["us-east-1_pool_EntraID"]), None)
-        self.cognito.admin_add_user_to_group.assert_called_once_with(UserPoolId="pool", Username="EntraID_abc", GroupName="member")
-        self.assertEqual(
-            result["response"]["claimsOverrideDetails"]["groupOverrideDetails"]["groupsToOverride"],
-            ["us-east-1_pool_EntraID", "member"],
-        )
-
-    def test_a_user_with_a_role_passes_unchanged(self):
-        result = self.module.handler(self.event(["admin"]), None)
-        self.cognito.admin_add_user_to_group.assert_not_called()
-        self.assertEqual(result["response"], {})
-
-    def test_a_cognito_failure_never_blocks_the_sign_in(self):
-        self.cognito.admin_add_user_to_group.side_effect = RuntimeError("throttled")
-        result = self.module.handler(self.event([]), None)
-        self.assertEqual(result["response"]["claimsOverrideDetails"]["groupOverrideDetails"]["groupsToOverride"], ["member"])
 
 
 class RealtimeAuthorizerTest(unittest.TestCase):
@@ -237,14 +251,14 @@ class RealtimeAuthorizerTest(unittest.TestCase):
         return {"sub": "u1", "token_use": "id", "aud": "client", "cognito:groups": groups, **extra}
 
     def test_a_role_with_the_inbox_is_authorized(self):
-        self.jwt.decode.return_value = self.claims(["member"])
+        self.jwt.decode.return_value = self.claims(["developer"])
         result = self.module.handler({"authorizationToken": "Bearer t"}, None)
         self.assertTrue(result["isAuthorized"])
         self.assertEqual(result["ttlOverride"], 300)
 
-    def test_no_role_counts_as_member(self):
+    def test_no_role_is_denied(self):
         self.jwt.decode.return_value = self.claims(None)
-        self.assertTrue(self.module.handler({"authorizationToken": "t"}, None)["isAuthorized"])
+        self.assertFalse(self.module.handler({"authorizationToken": "t"}, None)["isAuthorized"])
 
     def test_a_role_without_the_inbox_is_denied(self):
         self.jwt.decode.return_value = self.claims(["visitor"])
@@ -260,15 +274,29 @@ class RealtimeAuthorizerTest(unittest.TestCase):
 
 
 class MePermissionsTest(unittest.TestCase):
-    def test_returns_the_union_of_the_roles(self):
+    def setUp(self):
         access.clear_cache()
-        with mock.patch.object(access, "_access_table", return_value=None):
+        self.addCleanup(access.clear_cache)
+
+    def call(self, groups, table=None):
+        with mock.patch.object(access, "_access_table", return_value=table):
             module = load(ROOT / "src" / "lambda" / "access" / "me-permissions" / "index.py", "me_permissions")
-            response = module.handler(event_for("admin,member"), None)
-        body = json.loads(response["body"])["data"]
-        self.assertEqual(body["roles"], ["admin", "member"])
+            return json.loads(module.handler(event_for(groups), None)["body"])["data"]
+
+    def test_returns_the_union_of_the_roles(self):
+        body = self.call("admin,developer")
+        self.assertEqual(body["roles"], ["admin", "developer"])
         self.assertIn("users", body["menu"])
-        self.assertNotIn("agent_advanced", body["menu"])
+        self.assertIsNone(body["layout"])
+
+    def test_a_user_without_role_gets_nothing(self):
+        body = self.call("")
+        self.assertEqual(body, {"roles": [], "menu": [], "actions": [], "layout": None})
+
+    def test_returns_the_saved_layout(self):
+        nodes = [{"type": "group", "id": "ops", "name": "Ops", "icon": "folder", "children": ["whatsapp"]}]
+        body = self.call("admin", FakeTable({"MENU": {"nodes": nodes}}))
+        self.assertEqual(body["layout"], {"nodes": nodes})
 
 
 if __name__ == "__main__":

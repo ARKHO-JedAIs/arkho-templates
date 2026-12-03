@@ -32,7 +32,7 @@ def load_handler(admin_group: str):
     cognito = mock.MagicMock()
     cognito.exceptions.UsernameExistsException = UsernameExists
     cognito.exceptions.UserNotFoundException = UserNotFound
-    cognito.admin_list_groups_for_user.return_value = {"Groups": [{"GroupName": "member"}]}
+    cognito.admin_list_groups_for_user.return_value = {"Groups": [{"GroupName": "admin"}]}
     sys.modules["boto3"].client = mock.MagicMock(return_value=cognito)
     sys.path.insert(0, str(ROOT / "src" / "layer" / "python-common" / "python"))
     with mock.patch.dict(os.environ, {"USER_POOL_ID": "pool", "ADMIN_GROUP": admin_group}):
@@ -64,7 +64,7 @@ class AdminUsersTest(unittest.TestCase):
         self.module, self.cognito = load_handler("admin")
 
     def test_only_admins_may_call_it(self):
-        response = self.module.handler(request("GET", "/admin/users", groups="member"), None)
+        response = self.module.handler(request("GET", "/admin/users", groups="visitor"), None)
         self.assertEqual(response["statusCode"], 403)
 
     def test_lists_users_with_their_roles(self):
@@ -80,26 +80,35 @@ class AdminUsersTest(unittest.TestCase):
         }
         users = data(self.module.handler(request("GET", "/admin/users"), None))
         self.assertEqual(users[0]["email"], "ana@example.com")
-        self.assertEqual(users[0]["roles"], ["member"])
+        self.assertEqual(users[0]["roles"], ["admin"])
 
-    def test_creates_a_member_by_default_and_rejects_a_duplicate(self):
+    def test_creates_a_user_with_no_role_by_default_and_rejects_a_duplicate(self):
         self.cognito.admin_create_user.return_value = {"User": {"Username": "new@example.com", "Attributes": []}}
         self.cognito.admin_list_groups_for_user.return_value = {"Groups": []}
         response = self.module.handler(request("POST", "/admin/users", body={"email": "New@Example.com"}), None)
         self.assertEqual(response["statusCode"], 201)
-        self.cognito.admin_add_user_to_group.assert_called_once_with(
-            UserPoolId="pool", Username="new@example.com", GroupName="member"
-        )
+        self.assertEqual(data(response)["roles"], [])
+        self.cognito.admin_add_user_to_group.assert_not_called()
         self.cognito.admin_create_user.side_effect = UsernameExists()
         response = self.module.handler(request("POST", "/admin/users", body={"email": "x@example.com"}), None)
         self.assertEqual(response["statusCode"], 409)
+
+    def test_the_only_assignable_role_by_default_is_admin(self):
+        self.assertEqual([role["id"] for role in data(self.module.handler(request("GET", "/admin/roles"), None))], ["admin"])
+        self.cognito.admin_create_user.return_value = {"User": {"Username": "new@example.com", "Attributes": []}}
+        self.cognito.admin_list_groups_for_user.return_value = {"Groups": []}
+        response = self.module.handler(request("POST", "/admin/users", body={"email": "new@example.com", "roles": ["admin"]}), None)
+        self.assertEqual(response["statusCode"], 201)
+        self.cognito.admin_add_user_to_group.assert_called_once_with(UserPoolId="pool", Username="new@example.com", GroupName="admin")
+        response = self.module.handler(request("POST", "/admin/users", body={"email": "other@example.com", "roles": ["member"]}), None)
+        self.assertEqual(response["statusCode"], 422)
 
     def test_cannot_disable_delete_or_rerole_yourself(self):
         me = "me@example.com"
         for event in (
             request("PATCH", "/admin/users/{username}/status", me, {"enabled": False}),
             request("DELETE", "/admin/users/{username}", me),
-            request("PATCH", "/admin/users/{username}", me, {"roles": ["member"]}),
+            request("PATCH", "/admin/users/{username}", me, {"roles": ["admin"]}),
         ):
             self.assertEqual(self.module.handler(event, None)["statusCode"], 409)
         self.cognito.admin_disable_user.assert_not_called()

@@ -1,16 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { AccessRole, RoleDetailsInput } from '../types';
+import { FormDrawer } from './FormDrawer';
 
 interface EditRoleDialogProps {
   role: AccessRole | null;
@@ -34,8 +26,7 @@ export function EditRoleDialog({ role, onOpenChange, onSubmit }: EditRoleDialogP
 
   const valid = name.trim().length > 0;
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
     if (!role || !valid || submitting) return;
     setSubmitting(true);
     try {
@@ -47,44 +38,33 @@ export function EditRoleDialog({ role, onOpenChange, onSubmit }: EditRoleDialogP
   };
 
   return (
-    <Dialog open={role !== null} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <form onSubmit={submit} className='flex flex-col gap-4'>
-          <DialogHeader>
-            <DialogTitle>Editar el rol</DialogTitle>
-            <DialogDescription>
-              Cambia el nombre y la descripción. El identificador ({role?.id}) no cambia, y los
-              permisos y los usuarios del rol siguen igual.
-            </DialogDescription>
-          </DialogHeader>
-          <div className='flex flex-col gap-2'>
-            <Label htmlFor='edit-role-name'>Nombre</Label>
-            <Input
-              id='edit-role-name'
-              value={name}
-              onChange={event => setName(event.target.value)}
-              maxLength={60}
-            />
-          </div>
-          <div className='flex flex-col gap-2'>
-            <Label htmlFor='edit-role-description'>Descripción (opcional)</Label>
-            <Input
-              id='edit-role-description'
-              value={description}
-              onChange={event => setDescription(event.target.value)}
-              maxLength={200}
-            />
-          </div>
-          <DialogFooter>
-            <Button type='button' variant='outline' onClick={() => onOpenChange(false)}>
-              Cancelar
-            </Button>
-            <Button type='submit' disabled={!valid || submitting}>
-              Guardar
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <FormDrawer
+      open={role !== null}
+      onOpenChange={onOpenChange}
+      title='Editar el rol'
+      description={`Cambia el nombre y la descripción. El identificador (${role?.id ?? ''}) no cambia, y los permisos y los usuarios del rol siguen igual.`}
+      submitLabel='Guardar'
+      canSubmit={valid && !submitting}
+      onSubmit={() => void submit()}
+    >
+      <div className='flex flex-col gap-2'>
+        <Label htmlFor='edit-role-name'>Nombre</Label>
+        <Input
+          id='edit-role-name'
+          value={name}
+          onChange={event => setName(event.target.value)}
+          maxLength={60}
+        />
+      </div>
+      <div className='flex flex-col gap-2'>
+        <Label htmlFor='edit-role-description'>Descripción (opcional)</Label>
+        <Input
+          id='edit-role-description'
+          value={description}
+          onChange={event => setDescription(event.target.value)}
+          maxLength={200}
+        />
+      </div>
+    </FormDrawer>
   );
 }

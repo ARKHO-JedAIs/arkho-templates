@@ -96,7 +96,7 @@ this file - do not fork content into the bootstraps.
 6. **Users** (`UsersFactory`, `lib/stack/users`) - wired only when
    `USERS_API_ENABLED=true`: one `admin-users` Lambda serving every
    `/admin/users` route of the frontend's Usuarios screen over Cognito, plus the
-   `admin` and `member` role groups. Same documented exception as WhatsApp: it
+   `admin` role group. Same documented exception as WhatsApp: it
    registers its own routes. Every successful change logs one JSON audit line
    (acting admin, action, target, roles; never a password); CloudTrail also
    records the Cognito `Admin*` calls.

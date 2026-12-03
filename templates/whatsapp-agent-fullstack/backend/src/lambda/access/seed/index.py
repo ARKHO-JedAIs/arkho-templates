@@ -4,8 +4,8 @@
    table where they are missing, and refreshes permissions the seed itself
    wrote when the defaults change: what was edited from the web stays.
 2. Puts the users listed in DEVELOPER_EMAILS in the developer group.
-3. Gives `member` to every user that has no role group yet (for example a
-   Microsoft sign-in from before the pre-token trigger existed).
+
+A user with no role group has no access until an admin assigns one.
 
 Idempotent; a failed step is logged and the rest still runs.
 """
@@ -98,7 +98,7 @@ def groups_of(username: str) -> list[str]:
 
 
 def assign_roles() -> dict:
-    developers, members = [], []
+    developers = []
     for user in all_users():
         username = user["Username"]
         groups = groups_of(username)
@@ -106,10 +106,7 @@ def assign_roles() -> dict:
         if email_of(user) in DEVELOPER_EMAILS and access.DEVELOPER not in roles:
             cognito.admin_add_user_to_group(UserPoolId=USER_POOL_ID, Username=username, GroupName=access.DEVELOPER)
             developers.append(username)
-        elif not roles and email_of(user) not in DEVELOPER_EMAILS:
-            cognito.admin_add_user_to_group(UserPoolId=USER_POOL_ID, Username=username, GroupName=access.MEMBER)
-            members.append(username)
-    return {"developers": developers, "members": members}
+    return {"developers": developers}
 
 
 def handler(event, context):

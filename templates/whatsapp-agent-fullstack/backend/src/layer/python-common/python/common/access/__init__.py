@@ -8,9 +8,12 @@ without a new sign-in:
                               (system=false: a role the project created from the web)
     PK=ROLE#<role>  SK=PERMS  {menu: [...], actions: [...]}
 
-`developer` holds every permission in code: no table edit can lock it out.
-A signed-in user with no role group (a first Entra ID sign-in, for example)
-counts as `member`.
+`developer` holds every permission in code, known or not: no table edit can
+lock it out, and a brand-new page works for it with no registration.
+A signed-in user with no role group has no access until an admin assigns one.
+
+A page id is any string matching PAGE_ID_PATTERN (the `menu` id a frontend
+section.tsx declares); MENUS only holds the labels of the known pages.
 
 Without ACCESS_TABLE_NAME, or when the table cannot be read, the defaults
 below apply: the same values the seed writes on the first deploy.
@@ -21,22 +24,21 @@ import time
 
 DEVELOPER = "developer"
 ADMIN = "admin"
-MEMBER = "member"
-SYSTEM_ROLES = (DEVELOPER, ADMIN, MEMBER)
+SYSTEM_ROLES = (DEVELOPER, ADMIN)
 # Only a developer sees, assigns or edits users of these roles.
 HIDDEN_ROLES = (DEVELOPER,)
 
 # A role the web creates is also a Cognito group named like its id, so the id
 # has no underscore (`<pool-id>_<Provider>` groups are not roles, see roles_of).
 ROLE_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]{1,29}$")
+PAGE_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
 
 ROLE_LABELS = {
     DEVELOPER: ("Developer", "Acceso técnico completo: configuración avanzada, roles y menú."),
     ADMIN: ("Administrador", "Gestiona usuarios, plantillas y roles."),
-    MEMBER: ("Miembro", "Usa la bandeja y las páginas de la operación."),
 }
 
-# Pages of the sidebar. A project adds its own pages with register_menu().
+# Labels of the known pages. Any other page id that passes PAGE_ID_PATTERN is valid too.
 MENUS = {
     "dashboard": "Dashboard",
     "whatsapp": "Bandeja WhatsApp",
@@ -78,18 +80,14 @@ DEFAULT_PERMISSIONS = {
             "access.manage",
         ],
     },
-    MEMBER: {
-        "menu": ["whatsapp"],
-        "actions": ["whatsapp.reply", "whatsapp.agent_toggle"],
-    },
 }
 
 
-def register_menu(menu_id: str, label: str, roles=(ADMIN, MEMBER)) -> None:
-    """A page of this project (outside the generic catalog): adds it to the catalog and to the default roles.
+def register_menu(menu_id: str, label: str, roles=(ADMIN,)) -> None:
+    """Optional: gives a page of this project a label and default roles.
 
-    Call it below for each page the project adds, with the menu id its
-    frontend section.tsx declares, e.g. register_menu("reportes", "Reportes").
+    A page works without it (see PAGE_ID_PATTERN); call it only to show a
+    label in the Roles screen or to start the page for more roles than admin.
     """
     MENUS[menu_id] = label
     for role in roles:
@@ -98,11 +96,10 @@ def register_menu(menu_id: str, label: str, roles=(ADMIN, MEMBER)) -> None:
             menu.append(menu_id)
 
 
-# Pages of this project (outside the generic catalog above): none yet.
-
 CACHE_SECONDS = 60
 _cache: dict[str, tuple[float, dict]] = {}
 _custom_roles_cache: list[tuple[float, list[dict]]] = []
+_layout_cache: list[tuple[float, dict | None]] = []
 _table = None
 
 
@@ -122,6 +119,16 @@ def _clean(values, catalog) -> list[str]:
     return [value for value in (values or []) if value in catalog]
 
 
+def _clean_pages(values) -> list[str]:
+    return [value for value in (values or []) if isinstance(value, str) and PAGE_ID_PATTERN.match(value)]
+
+
+def menu_rank(menu_id: str) -> tuple[int, int, str]:
+    """Sort key: the known pages in catalog order, then the others by id."""
+    known = list(MENUS)
+    return (0, known.index(menu_id), "") if menu_id in known else (1, 0, menu_id)
+
+
 def role_permissions(role: str) -> dict:
     """{menu, actions} of one role: the table's (cached 60 s) or the default."""
     if role == DEVELOPER:
@@ -139,7 +146,7 @@ def role_permissions(role: str) -> dict:
                 permissions = {"menu": list(item.get("menu") or []), "actions": list(item.get("actions") or [])}
         except Exception:  # noqa: BLE001 - an unreadable table falls back to the defaults
             permissions = default
-    permissions = {"menu": _clean(permissions["menu"], MENUS), "actions": _clean(permissions["actions"], ACTIONS)}
+    permissions = {"menu": _clean_pages(permissions["menu"]), "actions": _clean(permissions["actions"], ACTIONS)}
     _cache[role] = (time.monotonic(), permissions)
     return permissions
 
@@ -193,12 +200,11 @@ def role_label(role: str) -> tuple[str, str]:
 
 
 def roles_of(groups) -> list[str]:
-    """The roles among the token's groups; none of them (only a provider group) = member.
+    """The roles among the token's groups; none of them means no access.
 
     Cognito adds federated users to a `<pool-id>_<Provider>` group: it is not a role.
     """
-    roles = [group for group in (groups or []) if group and "_" not in group]
-    return roles or [MEMBER]
+    return [group for group in (groups or []) if group and "_" not in group]
 
 
 def permissions_for(groups) -> dict:
@@ -208,16 +214,18 @@ def permissions_for(groups) -> dict:
         permissions = role_permissions(role)
         menu += [item for item in permissions["menu"] if item not in menu]
         actions += [item for item in permissions["actions"] if item not in actions]
-    order_menu, order_actions = list(MENUS), list(ACTIONS)
+    order_actions = list(ACTIONS)
     return {
         "roles": roles,
-        "menu": sorted(menu, key=order_menu.index),
-        "actions": sorted(actions, key=order_actions.index),
+        "menu": sorted(menu, key=menu_rank),
+        "actions": sorted(actions, key=lambda item: order_actions.index(item) if item in order_actions else len(order_actions)),
     }
 
 
 def has(groups, permission: str) -> bool:
-    """Whether any role of the user grants `permission` (a menu id or an action id)."""
+    """Whether any role of the user grants `permission` (a menu id or an action id); a developer holds any."""
+    if DEVELOPER in roles_of(groups):
+        return True
     permissions = permissions_for(groups)
     return permission in permissions["menu"] or permission in permissions["actions"]
 
@@ -245,6 +253,24 @@ def allowed(event: dict, permission: str) -> bool:
     return has(caller_groups(event), permission)
 
 
+def menu_layout() -> dict | None:
+    """The saved sidebar structure {nodes: [...]}, cached 60 s; None when none is saved or the table is unreadable."""
+    if _layout_cache and time.monotonic() - _layout_cache[0][0] < CACHE_SECONDS:
+        return _layout_cache[0][1]
+    layout = None
+    table = _access_table()
+    if table is not None:
+        try:
+            item = table.get_item(Key={"PK": "MENU", "SK": "LAYOUT"}).get("Item")
+            if item and isinstance(item.get("nodes"), list):
+                layout = {"nodes": item["nodes"]}
+        except Exception:  # noqa: BLE001 - an unreadable table means no saved layout
+            layout = None
+    _layout_cache[:] = [(time.monotonic(), layout)]
+    return layout
+
+
 def clear_cache() -> None:
     _cache.clear()
     _custom_roles_cache.clear()
+    _layout_cache.clear()

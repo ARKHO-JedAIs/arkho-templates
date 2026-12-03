@@ -43,6 +43,12 @@ describe('isSectionAllowed', () => {
     );
   });
 
+  it('lets a developer reach any page, even one no role was given yet', () => {
+    const developer = { roles: ['developer'], menu: ['whatsapp'], actions: [] };
+    expect(isSectionAllowed({ menu: 'reportes' }, developer, flags)).toBe(true);
+    expect(isSectionAllowed({ menu: 'reportes' }, permissions, flags)).toBe(false);
+  });
+
   it('lets a custom role see a page that used to be admin only', () => {
     expect(isSectionAllowed({ menu: 'templates', requiresAdmin: true }, permissions, flags)).toBe(
       true

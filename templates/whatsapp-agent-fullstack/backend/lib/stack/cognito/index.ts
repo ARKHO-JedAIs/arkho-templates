@@ -1,12 +1,7 @@
-import { Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
-import * as iam from 'aws-cdk-lib/aws-iam';
-import { Code } from 'aws-cdk-lib/aws-lambda';
-import { RetentionDays } from 'aws-cdk-lib/aws-logs';
+import { Stack } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import { AccountRecovery, FeaturePlan, Mfa, OAuthScope, UserPoolEmail } from 'aws-cdk-lib/aws-cognito';
 import { CognitoConstruct } from '../../construct/cognito-construct';
-import { LambdaConstruct } from '../../construct/lambda-construct';
-import { PYTHON_RUNTIME } from '../shared/util/runtime';
 import { capitalizeFirstLetter } from '../shared/util/capitalize';
 import {
   CognitoConfig,
@@ -26,13 +21,11 @@ export interface CognitoFactoryProps {
  * Creates a Cognito User Pool with the native provider and, when configured,
  * federates to Microsoft Entra ID (OIDC) and Google. Self sign-up is off:
  * accounts are created by an administrator (Usuarios screen or the AWS CLI),
- * and a federated user gets an account on first sign-in. The pre-token
- * trigger (src/lambda/access/pre-token) puts a user with no role group in
- * `member`, already in that first token.
+ * and a federated user gets an account on first sign-in with no role
+ * group, so no access until an admin assigns one.
  */
 export class CognitoFactory extends Construct {
   public readonly cognitoConstruct: CognitoConstruct;
-  public readonly preTokenLambda: LambdaConstruct;
 
   constructor(scope: Construct, id: string, props: CognitoFactoryProps) {
     super(scope, id);
@@ -41,29 +34,6 @@ export class CognitoFactory extends Construct {
     const { envName, projectName } = params;
     const { emailMfa } = cognito;
     const appName = capitalizeFirstLetter(projectName);
-    const { account, region, partition } = Stack.of(this);
-
-    this.preTokenLambda = new LambdaConstruct(this, 'PreTokenLambda', {
-      functionName: `${projectName}-${envName}-pre-token`,
-      description: 'Cognito pre-token trigger: a user with no role group gets member',
-      code: Code.fromAsset('src/lambda/access/pre-token'),
-      handler: 'index.handler',
-      runtime: PYTHON_RUNTIME,
-      timeout: Duration.seconds(5),
-      environment: { DEFAULT_ROLE: 'member' },
-      logging: {
-        logRetention: RetentionDays.ONE_MONTH,
-        removalPolicy: params.isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
-      },
-    });
-    // The pool's ARN would make the pool and its own trigger depend on each
-    // other, so the grant names the pools of this account and region.
-    this.preTokenLambda.function.addToRolePolicy(
-      new iam.PolicyStatement({
-        actions: ['cognito-idp:AdminAddUserToGroup'],
-        resources: [`arn:${partition}:cognito-idp:${region}:${account}:userpool/*`],
-      })
-    );
 
     this.cognitoConstruct = new CognitoConstruct(this, 'UserAuth', {
       params,
@@ -138,7 +108,6 @@ export class CognitoFactory extends Construct {
           logoutUrls: cognito.logoutUrls ?? DEFAULT_AUTH_LOGOUT_URLS,
         },
       },
-      lambdaTriggers: { preTokenGeneration: this.preTokenLambda.function },
       entraId: cognito.entraId,
       google: cognito.google,
       domainPrefix: cognito.domainPrefix,

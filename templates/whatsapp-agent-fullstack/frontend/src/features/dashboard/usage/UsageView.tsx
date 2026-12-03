@@ -32,6 +32,7 @@ import {
 import { HelpTip } from '@/components/HelpTip';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
+import { DatePicker } from '@/components/ui/date-picker';
 import { cn } from '@/lib/utils';
 import {
   SERVICES,
@@ -655,27 +656,25 @@ export function UsageView() {
         </div>
         {preset === 'custom' ? (
           <div className='flex flex-wrap items-center gap-3 text-sm text-foreground-secondary'>
-            <label className='flex items-center gap-2'>
-              Desde
-              <input
-                type='date'
+            <div className='flex items-center gap-2'>
+              <span>Desde</span>
+              <DatePicker
+                aria-label='Desde'
                 value={customFrom}
                 max={customTo || localDay()}
-                onChange={event => setCustomFrom(event.target.value)}
-                className='rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground'
+                onChange={setCustomFrom}
               />
-            </label>
-            <label className='flex items-center gap-2'>
-              Hasta
-              <input
-                type='date'
+            </div>
+            <div className='flex items-center gap-2'>
+              <span>Hasta</span>
+              <DatePicker
+                aria-label='Hasta'
                 value={customTo}
                 min={customFrom}
                 max={localDay()}
-                onChange={event => setCustomTo(event.target.value)}
-                className='rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground'
+                onChange={setCustomTo}
               />
-            </label>
+            </div>
             {!period ? (
               <span className='text-destructive'>
                 Elige un rango hasta hoy, con la fecha inicial antes de la final.

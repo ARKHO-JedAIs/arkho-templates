@@ -1,4 +1,4 @@
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import * as cdk from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { MainStack } from '../lib/stack/main-stack';
@@ -32,7 +32,7 @@ describe('UsersFactory', () => {
     template.hasResourceProperties('AWS::Lambda::Function', {
       FunctionName: `${PREFIX}-admin-users`,
       Environment: {
-        Variables: Match.objectLike({ ADMIN_GROUP: 'admin', MEMBER_GROUP: 'member' }),
+        Variables: Match.objectLike({ ADMIN_GROUP: 'admin' }),
       },
     });
     for (const pathPart of ['admin', 'users', '{username}', 'status', 'password']) {
@@ -52,10 +52,13 @@ describe('UsersFactory', () => {
     });
   });
 
-  it('creates the admin and member role groups', () => {
+  it('creates only the admin role group', () => {
     const template = templateWithUsersApi();
     template.hasResourceProperties('AWS::Cognito::UserPoolGroup', { GroupName: 'admin' });
-    template.hasResourceProperties('AWS::Cognito::UserPoolGroup', { GroupName: 'member' });
+    const groups = Object.values(template.findResources('AWS::Cognito::UserPoolGroup')).map(
+      (group) => group.Properties.GroupName
+    );
+    expect(groups.sort()).toEqual(['admin', 'developer']);
   });
 
   it('may only call the Cognito admin actions it needs, on its own pool', () => {

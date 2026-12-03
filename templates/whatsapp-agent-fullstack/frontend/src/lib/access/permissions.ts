@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import type { AppSection } from '@/app/sections';
 import { parseJsonBody } from '@/lib/apiFetch';
 import { authHeaders, isMockAuth } from '@/lib/auth/session';
+import type { MenuLayout } from './menuLayout';
+import { getMockLayout } from './menuLayoutMock';
 import useAuthStore, { selectIsAdmin, selectIsDeveloper } from '@/lib/stores/useAuthStore';
 
 /** What the signed-in user may see (`menu`: page ids) and do (`actions`), as GET /me/permissions returns it. */
@@ -9,6 +11,8 @@ export interface Permissions {
   roles: string[];
   menu: string[];
   actions: string[];
+  /** The menu as an administrator arranged it; absent or null means the code's own order. */
+  layout?: MenuLayout | null;
 }
 
 type Status = 'idle' | 'loading' | 'ready' | 'error';
@@ -28,21 +32,19 @@ const API_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 const MOCK_ACTIONS: Record<string, string[]> = {
   developer: ['agent.edit', 'agent.publish', 'agent.settings', 'access.manage'],
   admin: ['access.manage'],
-  member: [],
 };
 
 const MOCK_MENU: Record<string, string[]> = {
   developer: ['dashboard', 'whatsapp', 'templates', 'users', 'agent', 'voice', 'access'],
   admin: ['dashboard', 'whatsapp', 'templates', 'users', 'voice', 'access'],
-  member: ['whatsapp'],
 };
 
 function mockPermissions(groups: string[]): Permissions {
   const roles = groups.filter(group => !group.includes('_'));
-  const effective = roles.length > 0 ? roles : ['member'];
-  const menu = [...new Set(effective.flatMap(role => MOCK_MENU[role] ?? []))];
-  const actions = [...new Set(effective.flatMap(role => MOCK_ACTIONS[role] ?? []))];
-  return { roles: effective, menu, actions };
+  // No member role by default: an account with no role has no access until an admin gives it one.
+  const menu = [...new Set(roles.flatMap(role => MOCK_MENU[role] ?? []))];
+  const actions = [...new Set(roles.flatMap(role => MOCK_ACTIONS[role] ?? []))];
+  return { roles, menu, actions, layout: getMockLayout() };
 }
 
 async function fetchPermissions(groups: string[]): Promise<Permissions> {
@@ -114,7 +116,10 @@ export function isSectionAllowed(
   permissions: Permissions | null,
   flags: { isAdmin: boolean; isDeveloper: boolean }
 ): boolean {
-  if (section.menu && permissions) return permissions.menu.includes(section.menu);
+  // A developer holds every page in code, so a page added today needs no registration to be reachable.
+  if (section.menu && permissions) {
+    return permissions.roles.includes('developer') || permissions.menu.includes(section.menu);
+  }
   if (section.requiresDeveloper) return flags.isDeveloper;
   if (section.requiresAdmin) return flags.isAdmin;
   return true;

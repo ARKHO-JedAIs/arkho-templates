@@ -16,8 +16,8 @@ storage, and supporting services the rest of the system talks to.
 | API Gateway | `ApiFactory` | Regional REST API behind the Lambda authorizer, with a `{proxy+}` catch-all served by `not-found` |
 | Setup | `SetupFactory` | Post-creation wiring: injects `USER_POOL_ID` / `APP_CLIENT_ID` into the authorizer once the pool exists |
 | WhatsApp | `WhatsAppFactory` | The WhatsApp module (`lib/stack/whatsapp`): tables, Lambdas, SNS topic, AppSync, the private `whatsapp-media` bucket, and its `/whatsapp/*` routes |
-| Users | `UsersFactory` | With `USERS_API_ENABLED=true`: the `admin-users` Lambda behind `/admin/users` and `/admin/roles`, and the `admin` / `member` groups |
-| Access | `AccessFactory` | Roles and permissions (`lib/stack/access`): the `access-control` table, the hidden `developer` group, the seed, `GET /me/permissions` and the AppSync authorizer of the realtime channel |
+| Users | `UsersFactory` | With `USERS_API_ENABLED=true`: the `admin-users` Lambda behind `/admin/users` and `/admin/roles`, and the `admin` group |
+| Access | `AccessFactory` | Roles and permissions (`lib/stack/access`): the `access-control` table, the hidden `developer` group, the seed, `GET /me/permissions`, the roles API (`/admin/access`) and the AppSync authorizer of the realtime channel |
 | Prompt manager | `AgentConfigApi` (in `lib/stack/agent`) | The web's Agente IA screen: `agent-config` table (draft, `v0001`... versions with author, `published` pointer) and `/admin/agent/config/*`. Publishing writes the version to the `agent-prompt` parameter the agent reads (60 s cache). A deploy that changes `docs/agent-prompt.json` overwrites what the web published; the screen then warns that the live copy differs |
 
 Authentication notes:
@@ -30,7 +30,7 @@ Authentication notes:
   its client id and secret are set. Outputs `CognitoDomainUrl` and
   `CognitoIdpRedirectUri` (the redirect URI to register at the providers). Step
   by step: root README, "Sign in with Microsoft or Google". A federated user
-  enters as `member` (the pre-token trigger); an admin raises the role from
+  enters with no role and so no access; an admin assigns the role from
   Usuarios.
 - **Roles and permissions** (`common.access`). A role is a Cognito group;
   what it may see (`menu`) and do (`actions`) is in the `access-control`
@@ -38,9 +38,15 @@ Authentication notes:
   - `developer` (hidden): every permission, set in code. Only a developer
     sees, assigns or edits a developer. The deploy puts `DEVELOPER_EMAILS`
     in it.
-  - `admin`: inbox, templates, Usuarios and the agent; assigns admin or member.
-  - `member`: inbox and the project pages, no templates or Usuarios.
-  - No role group (a first Microsoft sign-in) counts as `member`.
+  - `admin`: inbox, templates, Usuarios and Roles; the only role the project
+    starts with. More roles are created from the web, as a copy of another.
+  - A user with no role group (a first Microsoft sign-in) has no access until
+    an admin assigns one.
+  - A page is any id matching `^[a-z][a-z0-9_]{1,39}$` (the `menu` of a
+    frontend `section.tsx`); a new one starts for admin and developer only
+    (`POST /admin/access/pages`). `developer` passes any check.
+  - The saved sidebar structure lives in the same table (`PUT` and `DELETE
+    /admin/access/menu`) and reaches users through `GET /me/permissions`.
   - Changing someone's roles signs them out, so their next token has the new
     ones. Editing a role's permissions needs no new sign-in.
   - The realtime subscription is authorized by a Lambda that checks the
@@ -180,7 +186,7 @@ and expect `200`.
   /lambda/core/*        # authorizer, not-found
   /lambda/whatsapp/*    # WhatsApp functions
   /lambda/users/*       # admin-users
-  /lambda/access/*      # seed, pre-token, me-permissions, appsync-authorizer
+  /lambda/access/*      # seed, me-permissions, roles-admin, appsync-authorizer
   /layer/python-common  # shared Python layer (logger, response, cors, whatsapp)
 /test                   # Vitest (aws-cdk-lib/assertions) tests
 ```

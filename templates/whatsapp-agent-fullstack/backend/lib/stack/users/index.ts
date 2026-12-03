@@ -19,7 +19,6 @@ export interface UsersFactoryProps {
   apiFactory: ApiFactory;
 }
 
-const MEMBER_GROUP = 'member';
 const DEVELOPER_GROUP = 'developer';
 
 // Every route the frontend's Usuarios screen calls; one function serves them all.
@@ -37,12 +36,12 @@ const ROUTES = [
 /**
  * The user-management API behind the frontend's Usuarios screen: list, create
  * (Cognito emails the temporary password), edit, enable/disable, reset the
- * password and delete Cognito users, plus the `admin` and `member` role
- * groups. Wired only when USERS_API_ENABLED=true.
+ * password and delete Cognito users, plus the `admin` role
+ * group. Wired only when USERS_API_ENABLED=true.
  */
 export class UsersFactory extends Construct {
   public readonly usersLambda: LambdaConstruct;
-  /** The admin and member groups (developer is AccessFactory's). */
+  /** The admin group (developer is AccessFactory's). */
   public readonly groups: UserPoolGroup[] = [];
 
   constructor(scope: Construct, id: string, props: UsersFactoryProps) {
@@ -52,12 +51,13 @@ export class UsersFactory extends Construct {
     const { envName, projectName, isProd } = params;
     const userPool = cognitoFactory.cognitoConstruct.userPool;
 
-    for (const [groupId, groupName, description] of [
-      ['AdminGroup', adminGroup || 'admin', 'Administrators: every screen, including Usuarios'],
-      ['MemberGroup', MEMBER_GROUP, 'Members: the regular screens'],
-    ]) {
-      this.groups.push(new UserPoolGroup(this, groupId, { userPool, groupName, description }));
-    }
+    this.groups.push(
+      new UserPoolGroup(this, 'AdminGroup', {
+        userPool,
+        groupName: adminGroup || 'admin',
+        description: 'Administrators: every screen, including Usuarios',
+      })
+    );
 
     this.usersLambda = new LambdaConstruct(this, 'AdminUsersLambda', {
       functionName: `${projectName}-${envName}-admin-users`,
@@ -69,7 +69,6 @@ export class UsersFactory extends Construct {
       environment: {
         USER_POOL_ID: userPool.userPoolId,
         ADMIN_GROUP: adminGroup,
-        MEMBER_GROUP,
         DEVELOPER_GROUP,
       },
       logging: {

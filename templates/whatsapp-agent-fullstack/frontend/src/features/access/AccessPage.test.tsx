@@ -8,9 +8,19 @@ const service = vi.hoisted(() => ({
   updateRolePermissions: vi.fn(),
   deleteRole: vi.fn(),
   updateRoleDetails: vi.fn(),
+  saveMenuLayout: vi.fn(),
 }));
 
 vi.mock('./accessService', () => ({ ...service, AccessAuthError: class extends Error {} }));
+// Pages come from the sections the build declares, with the menu each one sits under.
+vi.mock('@/app/sections', () => ({
+  sections: [
+    { path: '/dashboard', label: 'Dashboard', menu: 'dashboard' },
+    { path: '/whatsapp', label: 'Bandeja WhatsApp', menu: 'whatsapp' },
+    { path: '/settings/templates', label: 'Plantillas', menu: 'templates', group: 'Configuración' },
+    { path: '/settings/access', label: 'Roles y permisos', menu: 'access', group: 'configuracion' },
+  ],
+}));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/lib/auth/session', () => ({
   getCurrentUser: vi.fn(),
@@ -30,7 +40,10 @@ const overview = (): AccessOverview => ({
       description: '',
       system: true,
       locked: false,
-      permissions: { menu: ['whatsapp', 'templates', 'access'], actions: ['access.manage'] },
+      permissions: {
+        menu: ['dashboard', 'whatsapp', 'templates', 'access'],
+        actions: ['access.manage', 'templates.manage'],
+      },
     },
     {
       id: 'supervisor',
@@ -42,6 +55,7 @@ const overview = (): AccessOverview => ({
     },
   ],
   menu: [
+    { id: 'dashboard', label: 'Dashboard' },
     { id: 'whatsapp', label: 'Bandeja WhatsApp' },
     { id: 'templates', label: 'Plantillas' },
     { id: 'access', label: 'Roles y permisos' },
@@ -56,10 +70,96 @@ beforeEach(() => {
   vi.clearAllMocks();
   service.fetchAccess.mockResolvedValue(overview());
   service.updateRolePermissions.mockResolvedValue(undefined);
+  service.saveMenuLayout.mockResolvedValue(undefined);
   usePermissionsStore.setState({
     permissions: { roles: ['developer'], menu: ['whatsapp', 'templates', 'access'], actions: [] },
     status: 'ready',
     owner: 'me',
+  });
+});
+
+describe('AccessPage: menu structure', () => {
+  const openMenuTab = async () => {
+    render(<AccessPage />);
+    await screen.findByText('Supervisor');
+    fireEvent.click(screen.getByRole('tab', { name: 'Estructura del menú' }));
+    await screen.findByRole('button', { name: 'Nuevo menú' });
+  };
+
+  it('shows the menu as the sidebar has it, with the pages of each menu', async () => {
+    await openMenuTab();
+    expect(screen.getByRole('button', { name: 'Arrastrar Dashboard' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Arrastrar Configuración' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Arrastrar Plantillas' })).toBeTruthy();
+    expect(
+      (screen.getByRole('button', { name: 'Guardar estructura' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    // Nothing is saved yet: there is no code order to go back to.
+    expect(screen.queryByRole('button', { name: 'Restablecer' })).toBeNull();
+  });
+
+  it('moves a page into a menu and saves the whole arrangement', async () => {
+    await openMenuTab();
+    fireEvent.change(screen.getByLabelText('Mover Dashboard a'), {
+      target: { value: 'code:Configuración' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar estructura' }));
+
+    await waitFor(() => expect(service.saveMenuLayout).toHaveBeenCalledTimes(1));
+    const saved = service.saveMenuLayout.mock.calls[0]?.[0];
+    expect(saved.nodes).toEqual([
+      { type: 'page', id: 'whatsapp' },
+      {
+        type: 'group',
+        id: 'code:Configuración',
+        name: 'Configuración',
+        icon: 'settings',
+        children: ['templates', 'access', 'dashboard'],
+      },
+    ]);
+  });
+
+  it('creates a main menu, which then takes pages', async () => {
+    await openMenuTab();
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo menú' }));
+    fireEvent.change(await screen.findByLabelText('Nombre'), { target: { value: 'Operación' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear menú' }));
+
+    const select = await screen.findByLabelText('Mover Bandeja WhatsApp a');
+    const option = Array.from((select as HTMLSelectElement).options).find(
+      item => item.text === 'Operación'
+    );
+    expect(option).toBeTruthy();
+    fireEvent.change(select, { target: { value: option!.value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar estructura' }));
+
+    await waitFor(() => expect(service.saveMenuLayout).toHaveBeenCalledTimes(1));
+    const group = service.saveMenuLayout.mock.calls[0]?.[0].nodes.find(
+      (node: { type: string; name?: string }) => node.name === 'Operación'
+    );
+    expect(group).toMatchObject({ type: 'group', icon: 'folder', children: ['whatsapp'] });
+  });
+
+  it('does not accept a second menu with the same name', async () => {
+    await openMenuTab();
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo menú' }));
+    fireEvent.change(await screen.findByLabelText('Nombre'), {
+      target: { value: 'configuracion' },
+    });
+    expect(await screen.findByText('Ya existe un menú con ese nombre.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Crear menú' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+  });
+
+  it('goes back to the order of the code from a saved layout', async () => {
+    service.fetchAccess.mockResolvedValue({
+      ...overview(),
+      layout: { nodes: [{ type: 'page', id: 'whatsapp' }] },
+    });
+    await openMenuTab();
+    fireEvent.click(screen.getByRole('button', { name: 'Restablecer' }));
+    await waitFor(() => expect(service.saveMenuLayout).toHaveBeenCalledWith(null));
   });
 });
 
@@ -97,6 +197,82 @@ describe('AccessPage', () => {
     expect(templates.hasAttribute('disabled')).toBe(true);
     const whatsapp = screen.getByRole('checkbox', { name: 'Bandeja WhatsApp: Supervisor' });
     expect(whatsapp.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('reads the pages from the code and hands their ids to the backend', async () => {
+    render(<AccessPage />);
+    await screen.findByText('Supervisor');
+    expect(service.fetchAccess).toHaveBeenCalledWith([
+      'dashboard',
+      'whatsapp',
+      'templates',
+      'access',
+    ]);
+  });
+
+  it('lists sub-pages under their menu, and one checkbox marks the whole menu', async () => {
+    render(<AccessPage />);
+    await screen.findByText('Supervisor');
+    // Both sections name the menu with different case and accents: still one menu.
+    expect(screen.getAllByText('Configuración')).toHaveLength(1);
+
+    const group = screen.getByRole('checkbox', { name: 'Configuración: Supervisor' });
+    expect(group.getAttribute('data-state')).toBe('unchecked');
+    fireEvent.click(group);
+    expect(group.getAttribute('data-state')).toBe('checked');
+    fireEvent.click(screen.getByRole('button', { name: /guardar cambios/i }));
+
+    await waitFor(() => expect(service.updateRolePermissions).toHaveBeenCalledTimes(1));
+    expect(service.updateRolePermissions).toHaveBeenCalledWith('supervisor', {
+      menu: ['whatsapp', 'templates', 'access'],
+      actions: [],
+    });
+  });
+
+  it('shows a menu as half marked when only some of its pages are', async () => {
+    render(<AccessPage />);
+    await screen.findByText('Supervisor');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Plantillas: Supervisor' }));
+    const group = screen.getByRole('checkbox', { name: 'Configuración: Supervisor' });
+    expect(group.getAttribute('data-state')).toBe('indeterminate');
+  });
+
+  it('starts a new role as a copy of the administrator', async () => {
+    service.createRole.mockResolvedValue({});
+    render(<AccessPage />);
+    await screen.findByText('Supervisor');
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo rol' }));
+    fireEvent.change(await screen.findByLabelText('Nombre'), {
+      target: { value: 'Jefe de turno' },
+    });
+    expect((screen.getByLabelText('Basado en') as HTMLSelectElement).value).toBe('admin');
+    fireEvent.click(screen.getByRole('button', { name: 'Crear rol' }));
+
+    await waitFor(() => expect(service.createRole).toHaveBeenCalledTimes(1));
+    expect(service.createRole).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'jefe-de-turno',
+        menu: ['dashboard', 'whatsapp', 'templates', 'access'],
+        actions: ['access.manage', 'templates.manage'],
+      })
+    );
+  });
+
+  it('copies only what the editor holds when starting from another role', async () => {
+    usePermissionsStore.setState({
+      permissions: { roles: ['admin'], menu: ['whatsapp', 'access'], actions: ['access.manage'] },
+    });
+    service.createRole.mockResolvedValue({});
+    render(<AccessPage />);
+    await screen.findByText('Supervisor');
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo rol' }));
+    fireEvent.change(await screen.findByLabelText('Nombre'), { target: { value: 'Auxiliar' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear rol' }));
+
+    await waitFor(() => expect(service.createRole).toHaveBeenCalledTimes(1));
+    expect(service.createRole).toHaveBeenCalledWith(
+      expect.objectContaining({ menu: ['whatsapp', 'access'], actions: ['access.manage'] })
+    );
   });
 
   it('offers delete only on a role made from the web', async () => {

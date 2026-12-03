@@ -74,7 +74,11 @@ describe('UsageView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Todo' }));
     await waitFor(() => expect(fetchUsage.mock.lastCall?.[0].from).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'Personalizado' }));
-    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-01-01' } });
-    await waitFor(() => expect(fetchUsage.mock.lastCall?.[0].from).toBe('2026-01-01'));
+    // The styled calendar opens from the keyboard, and "Hoy" picks today as the start.
+    fireEvent.keyDown(screen.getByLabelText('Desde'), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Hoy' }));
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    await waitFor(() => expect(fetchUsage.mock.lastCall?.[0].from).toBe(today));
   });
 });

@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
-import { Pencil, Plus, Save, Trash2 } from 'lucide-react';
+import { FolderTree, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   AlertDialog,
@@ -15,16 +15,23 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Skeleton } from '@/components/ui/skeleton';
+import { cn } from '@/lib/utils';
+import { sections } from '@/app/sections';
+import { resolveMenu, type PageEntry } from '@/lib/access/menuTree';
 import { usePermissionsStore } from '@/lib/access/permissions';
 import { EditRoleDialog } from './components/EditRoleDialog';
+import { MenuStructure } from './components/MenuStructure';
 import { NewRoleDialog } from './components/NewRoleDialog';
 import {
   createRole,
   deleteRole,
   fetchAccess,
+  saveMenuLayout,
   updateRoleDetails,
   updateRolePermissions,
 } from './accessService';
+
+import type { MenuLayout } from '@/lib/access/menuLayout';
 import type {
   AccessOverview,
   AccessRole,
@@ -42,6 +49,9 @@ const ACTION_GROUPS: Record<string, string> = {
   agent: 'Agente IA',
   access: 'Roles y permisos',
 };
+
+/** Every page this build declares, so the backend knows them without anyone registering them. */
+const DETECTED_PAGE_IDS = sections.flatMap(section => (section.menu ? [section.menu] : []));
 
 type Draft = Record<string, RolePermissions>;
 type Kind = keyof RolePermissions;
@@ -71,12 +81,13 @@ export function AccessPage() {
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<AccessRole | null>(null);
   const [editing, setEditing] = useState<AccessRole | null>(null);
+  const [tab, setTab] = useState<'permissions' | 'menu'>('permissions');
   const permissions = usePermissionsStore(state => state.permissions);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const data = await fetchAccess();
+      const data = await fetchAccess(DETECTED_PAGE_IDS);
       setOverview(data);
       setDraft(Object.fromEntries(data.roles.map(role => [role.id, role.permissions])));
     } catch (err) {
@@ -97,6 +108,11 @@ export function AccessPage() {
           permissions.actions.includes(id))
       ),
     [permissions]
+  );
+
+  const pageTree = useMemo(
+    () => resolveMenu(sections, overview?.menu ?? [], overview?.layout ?? null),
+    [overview?.menu, overview?.layout]
   );
 
   const dirty = useMemo(() => {
@@ -121,6 +137,21 @@ export function AccessPage() {
     });
   };
 
+  /** A menu's checkbox: gives every sub-page the editor can give, or takes all of them back. */
+  const toggleGroup = (role: AccessRole, pages: PageEntry[]) => {
+    setDraft(current => {
+      const before = current[role.id] ?? { menu: [], actions: [] };
+      const grantable = pages.filter(page => holds(page.id));
+      const allGiven =
+        grantable.length > 0 && grantable.every(page => before.menu.includes(page.id));
+      const ids = new Set(pages.map(page => page.id));
+      const menu = allGiven
+        ? before.menu.filter(id => !ids.has(id))
+        : [...new Set([...before.menu, ...grantable.map(page => page.id)])];
+      return { ...current, [role.id]: { ...before, menu } };
+    });
+  };
+
   const save = async () => {
     setSaving(true);
     const failures: string[] = [];
@@ -141,13 +172,33 @@ export function AccessPage() {
     await usePermissionsStore.getState().load();
   };
 
-  const create = async (input: NewRoleInput) => {
+  /** A new role starts as a copy of another one, minus what the editor does not hold themselves. */
+  const create = async (input: NewRoleInput, baseRoleId: string | null) => {
+    const base = overview?.roles.find(role => role.id === baseRoleId);
+    const copied: RolePermissions = {
+      menu: (base?.permissions.menu ?? []).filter(holds),
+      actions: (base?.permissions.actions ?? []).filter(holds),
+    };
     try {
-      await createRole(input);
+      await createRole({ ...input, ...copied });
       toast.success('Rol creado');
       await load();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo crear el rol');
+      throw err;
+    }
+  };
+
+  /** The sidebar of everyone follows the saved arrangement, so the signed-in user's own is refreshed too. */
+  const changeMenu = async (layout: MenuLayout | null, done: string) => {
+    try {
+      await saveMenuLayout(layout);
+      toast.success(done);
+      await load();
+      usePermissionsStore.getState().reset();
+      await usePermissionsStore.getState().load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo guardar el menú');
       throw err;
     }
   };
@@ -175,26 +226,60 @@ export function AccessPage() {
     setDeleting(null);
   };
 
+  const span = (overview?.roles.length ?? 0) + 1;
+
   return (
     <div className='flex h-full flex-col gap-4 pb-8'>
       <div className='flex flex-wrap items-start justify-between gap-3'>
         <div>
           <h1 className='text-2xl font-bold leading-tight text-foreground'>Roles y permisos</h1>
           <p className='mt-1 text-sm text-muted-foreground'>
-            Marca qué páginas ve cada rol y qué acciones puede hacer. Los cambios se aplican en
-            menos de un minuto, sin desplegar.
+            Marca qué páginas ve cada rol y qué acciones puede hacer. Las páginas salen del código
+            del proyecto: una página nueva aparece aquí sola. Los cambios se aplican en menos de un
+            minuto, sin desplegar.
           </p>
         </div>
-        <div className='flex items-center gap-2'>
-          <Button variant='outline' onClick={() => setCreating(true)} disabled={!overview}>
-            <Plus className='h-4 w-4' aria-hidden />
-            Nuevo rol
-          </Button>
-          <Button onClick={() => void save()} disabled={dirty.length === 0 || saving}>
-            <Save className='h-4 w-4' aria-hidden />
-            Guardar cambios
-          </Button>
-        </div>
+        {tab === 'permissions' ? (
+          <div className='flex items-center gap-2'>
+            <Button variant='outline' onClick={() => setCreating(true)} disabled={!overview}>
+              <Plus className='h-4 w-4' aria-hidden />
+              Nuevo rol
+            </Button>
+            <Button onClick={() => void save()} disabled={dirty.length === 0 || saving}>
+              <Save className='h-4 w-4' aria-hidden />
+              Guardar cambios
+            </Button>
+          </div>
+        ) : null}
+      </div>
+
+      <div
+        role='tablist'
+        aria-label='Roles y permisos'
+        className='flex gap-1 border-b border-border'
+      >
+        {(
+          [
+            ['permissions', 'Permisos'],
+            ['menu', 'Estructura del menú'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type='button'
+            role='tab'
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={cn(
+              '-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors',
+              tab === id
+                ? 'border-primary text-foreground'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+            )}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
       {error ? (
@@ -209,6 +294,13 @@ export function AccessPage() {
           <Skeleton className='h-10 w-full' />
           <Skeleton className='h-72 w-full rounded-xl' />
         </div>
+      ) : tab === 'menu' ? (
+        <MenuStructure
+          tree={pageTree}
+          customized={Boolean(overview.layout)}
+          onSave={layout => changeMenu(layout, 'Menú guardado')}
+          onReset={() => changeMenu(null, 'Menú restablecido')}
+        />
       ) : (
         <div className='overflow-x-auto rounded-xl border border-border bg-card'>
           <table className='w-full text-sm'>
@@ -249,21 +341,46 @@ export function AccessPage() {
               </tr>
             </thead>
             <tbody>
-              <SectionRow title='Páginas del menú' span={overview.roles.length + 1} />
-              {overview.menu.map(item => (
-                <PermissionRow
-                  key={item.id}
-                  item={item}
-                  kind='menu'
-                  roles={overview.roles}
-                  draft={draft}
-                  holds={holds}
-                  onToggle={toggle}
-                />
-              ))}
+              <SectionRow title='Páginas del menú' span={span} />
+              {pageTree.map(node =>
+                node.kind === 'page' ? (
+                  <PermissionRow
+                    key={node.page.id}
+                    item={node.page}
+                    kind='menu'
+                    roles={overview.roles}
+                    draft={draft}
+                    holds={holds}
+                    onToggle={toggle}
+                  />
+                ) : (
+                  <Fragment key={`group:${node.id}`}>
+                    <GroupRow
+                      title={node.title}
+                      pages={node.pages}
+                      roles={overview.roles}
+                      draft={draft}
+                      holds={holds}
+                      onToggle={toggleGroup}
+                    />
+                    {node.pages.map(page => (
+                      <PermissionRow
+                        key={page.id}
+                        item={page}
+                        kind='menu'
+                        indent
+                        roles={overview.roles}
+                        draft={draft}
+                        holds={holds}
+                        onToggle={toggle}
+                      />
+                    ))}
+                  </Fragment>
+                )
+              )}
               {groupActions(overview.actions).map(group => (
                 <Fragment key={group.title}>
-                  <SectionRow title={`Acciones: ${group.title}`} span={overview.roles.length + 1} />
+                  <SectionRow title={`Acciones: ${group.title}`} span={span} />
                   {group.items.map(item => (
                     <PermissionRow
                       key={item.id}
@@ -282,7 +399,12 @@ export function AccessPage() {
         </div>
       )}
 
-      <NewRoleDialog open={creating} onOpenChange={setCreating} onSubmit={create} />
+      <NewRoleDialog
+        open={creating}
+        onOpenChange={setCreating}
+        baseRoles={overview?.roles.filter(role => !role.locked) ?? []}
+        onSubmit={create}
+      />
       <EditRoleDialog
         role={editing}
         onOpenChange={open => !open && setEditing(null)}
@@ -320,19 +442,60 @@ function SectionRow({ title, span }: { title: string; span: number }) {
   );
 }
 
+interface GroupRowProps {
+  title: string;
+  pages: PageEntry[];
+  roles: AccessRole[];
+  draft: Draft;
+  holds: (id: string) => boolean;
+  onToggle: (role: AccessRole, pages: PageEntry[]) => void;
+}
+
+/** A menu with sub-pages: one checkbox per role that marks or clears all of them at once. */
+function GroupRow({ title, pages, roles, draft, holds, onToggle }: GroupRowProps) {
+  return (
+    <tr className='border-t border-border/60 bg-muted/20'>
+      <td className='sticky left-0 z-10 border-r border-border bg-card px-4 py-2.5 font-medium text-foreground'>
+        <span className='flex items-center gap-2'>
+          <FolderTree className='h-4 w-4 text-muted-foreground' aria-hidden />
+          {title}
+        </span>
+      </td>
+      {roles.map(role => {
+        const given = pages.filter(page => (draft[role.id]?.menu ?? []).includes(page.id)).length;
+        const state = given === 0 ? false : given === pages.length ? true : 'indeterminate';
+        const disabled = role.locked || (given === 0 && !pages.some(page => holds(page.id)));
+        return (
+          <td key={role.id} className='px-3 py-2.5 text-center'>
+            <Checkbox
+              checked={state}
+              disabled={disabled}
+              aria-label={`${title}: ${role.name}`}
+              onCheckedChange={() => onToggle(role, pages)}
+            />
+          </td>
+        );
+      })}
+    </tr>
+  );
+}
+
 interface PermissionRowProps {
   item: CatalogItem;
   kind: Kind;
+  indent?: boolean;
   roles: AccessRole[];
   draft: Draft;
   holds: (id: string) => boolean;
   onToggle: (role: AccessRole, kind: Kind, id: string, checked: boolean) => void;
 }
 
-function PermissionRow({ item, kind, roles, draft, holds, onToggle }: PermissionRowProps) {
+function PermissionRow({ item, kind, indent, roles, draft, holds, onToggle }: PermissionRowProps) {
   return (
     <tr className='border-t border-border/60'>
-      <td className='sticky left-0 z-10 border-r border-border bg-card px-4 py-2.5 text-foreground'>
+      <td
+        className={`sticky left-0 z-10 border-r border-border bg-card py-2.5 text-foreground ${indent ? 'pl-10 pr-4' : 'px-4'}`}
+      >
         {item.label}
       </td>
       {roles.map(role => {

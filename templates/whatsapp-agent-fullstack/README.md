@@ -4,8 +4,9 @@ WhatsApp inbox on AWS with an AI agent configured from the web, generated from
 the ARKHO `whatsapp-agent-fullstack` template (`whatsapp-fullstack` plus roles and
 the prompt manager).
 
-- **Roles and permissions:** hidden `developer`, `admin` and `member`; Microsoft
-  or Google users enter as `member`; what each role sees and does lives in
+- **Roles and permissions:** hidden `developer` and `admin`
+  (more roles are created from the web, as a copy of another); a user with no
+  role has no access until an admin assigns one; what each role sees and does lives in
   DynamoDB and changes without a deploy. See [docs/ACCESS.md](docs/ACCESS.md).
 - **Agente IA** (Configuración, developers only): instructions, messages, model,
   inference parameters and variables of the agent, kept in Amazon Bedrock Prompt
@@ -440,7 +441,7 @@ with their next message. Searching inside the messages is out of scope: it
 needs a search engine (Amazon OpenSearch Service) fed from the messages table.
 
 With `USERS_API_ENABLED=true`, the Usuarios screen's API (one `admin-users`
-function over Cognito, roles = the `admin` and `member` groups):
+function over Cognito, roles = the `admin` group plus the ones made from the web):
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
