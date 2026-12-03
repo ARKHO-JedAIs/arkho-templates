@@ -83,6 +83,8 @@ class RuntimeConfig:
     admin_group: str
     business_api_url: str
     max_tool_iterations: int
+    # AGENT_INTERACTIVE_REPLIES=true: the buttons, list and location tools exist.
+    interactive_replies: bool = False
 
     @property
     def memory_enabled(self) -> bool:
@@ -116,6 +118,7 @@ def runtime_config() -> RuntimeConfig:
         admin_group=os.environ.get("WHATSAPP_ADMIN_GROUP", "").strip(),
         business_api_url=os.environ.get("AGENT_BUSINESS_API_URL", "").strip(),
         max_tool_iterations=_env_int("AGENT_MAX_TOOL_ITERATIONS", 6),
+        interactive_replies=os.environ.get("AGENT_INTERACTIVE_REPLIES", "").strip().lower() == "true",
     )
 
 

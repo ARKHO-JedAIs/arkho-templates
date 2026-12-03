@@ -76,6 +76,106 @@ def send_text(phone: str, text: str, origination_phone_number_id: str | None = N
     )
 
 
+def send_location(
+    phone: str,
+    latitude: float,
+    longitude: float,
+    name: str = "",
+    address: str = "",
+    origination_phone_number_id: str | None = None,
+) -> str | None:
+    """A native location pin: WhatsApp shows a map preview that opens in the phone's maps app."""
+    location: dict = {"latitude": float(latitude), "longitude": float(longitude)}
+    if name:
+        location["name"] = name[:1000]
+    if address:
+        location["address"] = address[:1000]
+    return _send(
+        {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": f"+{phone}",
+            "type": "location",
+            "location": location,
+        },
+        origination_phone_number_id,
+    )
+
+
+def send_buttons(
+    phone: str,
+    body: str,
+    buttons: list[dict],
+    origination_phone_number_id: str | None = None,
+) -> str | None:
+    """An interactive message with up to three reply buttons ``[{"id", "title"}]``.
+
+    WhatsApp limits: body 1024 characters, title 20, id 256. A tap comes back
+    as an ``interactive/button_reply`` whose ``context.id`` is this message.
+    """
+    return _send(
+        {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": f"+{phone}",
+            "type": "interactive",
+            "interactive": {
+                "type": "button",
+                "body": {"text": body[:1024]},
+                "action": {
+                    "buttons": [
+                        {"type": "reply", "reply": {"id": b["id"][:256], "title": b["title"][:20]}}
+                        for b in buttons[:3]
+                    ]
+                },
+            },
+        },
+        origination_phone_number_id,
+    )
+
+
+def send_list(
+    phone: str,
+    body: str,
+    button: str,
+    rows: list[dict],
+    origination_phone_number_id: str | None = None,
+) -> str | None:
+    """An interactive list: ``button`` opens up to ten rows ``[{"id", "title", "description"?}]``.
+
+    WhatsApp limits: body 4096 characters, button 20, row title 24, description
+    72, id 200. A pick comes back as an ``interactive/list_reply`` with the row id.
+    """
+    return _send(
+        {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": f"+{phone}",
+            "type": "interactive",
+            "interactive": {
+                "type": "list",
+                "body": {"text": body[:4096]},
+                "action": {
+                    "button": button[:20],
+                    "sections": [
+                        {
+                            "rows": [
+                                {
+                                    "id": row["id"][:200],
+                                    "title": row["title"][:24],
+                                    **({"description": row["description"][:72]} if row.get("description") else {}),
+                                }
+                                for row in rows[:10]
+                            ]
+                        }
+                    ],
+                },
+            },
+        },
+        origination_phone_number_id,
+    )
+
+
 def send_media(
     phone: str,
     message_type: str,

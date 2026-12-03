@@ -120,7 +120,12 @@ this file - do not fork content into the bootstraps.
    ws-handler queues customer messages (rate limit per customer and hour) and
    the worker invokes the agent and replies; helpers in
    `common/whatsapp/agent.py`. Bedrock IAM is scoped to `AGENT_MODEL_ID` only
-   (its inference profile plus the foundation model through it).
+   (its inference profile plus the foundation model through it). Three optional
+   features, each off until its variable is set: vision (`AGENT_VISION_MODEL_ID`, the
+   worker reads received images and documents and the agent gets their text), interactive
+   replies (`AGENT_INTERACTIVE_REPLIES`, buttons, list and location pin from the agent's
+   answer) and narration (`AGENT_NARRATION_MODEL_ID`, answers retold as speech before
+   Polly); their contract is in `src/agent/README.md`.
 
 **Add every new route in `ApiFactory` (`lib/stack/api`)**, so the URL surface
 stays in one place; `RestApiConstruct` stays generic. Two ordering constraints
@@ -236,6 +241,14 @@ Set in `.env` (gitignored; see `.env.example`):
 - `VOICE_PROVIDER`: `none` (default) or `polly`: transcribes voice notes (Amazon Transcribe) and
   can answer with audio (Amazon Polly); adds the `voice-settings` parameter and the Voz API.
 - `AGENT_BUSINESS_API_URL`: optional https URL the agent's tools may call.
+- `AGENT_VISION_MODEL_ID`: optional Bedrock model or inference profile id that reads the
+  images and documents customers send (empty = off, files reach the agent as a placeholder).
+  The worker gets read access to the received files and invoke access to exactly that model.
+- `AGENT_NARRATION_MODEL_ID`: optional Bedrock model id that retells an answer as natural
+  speech before Polly reads it (needs `VOICE_PROVIDER=polly`, else ignored with a warning;
+  empty = the answer is read as written). The worker may invoke exactly that model.
+- `AGENT_INTERACTIVE_REPLIES`: `true` lets the agent offer reply buttons, a list or a
+  location pin with its answer (empty or `false` = text only).
 
 ## Workflow (Spec Kit)
 

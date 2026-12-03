@@ -86,7 +86,7 @@ export interface WhatsAppFunction {
   /** Creates, edits and deletes templates (and their header samples). */
   managesTemplates?: boolean;
   /** What the function does in the media bucket. */
-  media?: 'download' | 'presign-read' | 'presign-upload' | 'send' | 'read-upload';
+  media?: 'download' | 'presign-read' | 'presign-upload' | 'send' | 'read-upload' | 'read-inbound';
   timeoutSeconds?: number;
 }
 
@@ -570,6 +570,8 @@ export class WhatsAppFactory extends Construct {
       role.addToRolePolicy(new iam.PolicyStatement({ actions: ['s3:PutObject'], resources: [outbound] }));
     } else if (access === 'read-upload') {
       role.addToRolePolicy(new iam.PolicyStatement({ actions: ['s3:GetObject'], resources: [outbound] }));
+    } else if (access === 'read-inbound') {
+      role.addToRolePolicy(new iam.PolicyStatement({ actions: ['s3:GetObject'], resources: [inbound] }));
     } else {
       role.addToRolePolicy(postMediaStatement);
       role.addToRolePolicy(new iam.PolicyStatement({ actions: ['s3:GetObject'], resources: [outbound] }));

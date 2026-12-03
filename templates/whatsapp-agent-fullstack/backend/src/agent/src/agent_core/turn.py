@@ -1,7 +1,8 @@
 """One conversation turn: the invocation contract shared by both entrypoints.
 
-Payload: ``{"prompt", "actor_id", "session_id", "channel", "user_name", "phone"?, "stream"?, "memory"?, "recent_activity"?}``.
-Response: ``{"status", "response", "handoff", "blocked_category", "usage"}``,
+Payload: ``{"prompt", "actor_id", "session_id", "channel", "user_name", "phone"?, "stream"?, "memory"?, "recent_activity"?, "attachment"?}``.
+Response: ``{"status", "response", "handoff", "blocked_category", "usage"}`` plus, only
+when the agent offered them (AGENT_INTERACTIVE_REPLIES), ``buttons``, ``list`` and ``location``,
 ``status`` being ``ok``, ``blocked`` or ``error``. A turn never raises and never
 returns a traceback: failures are logged and answered with a generic message.
 """
@@ -25,6 +26,7 @@ from .prompt import (
     CHANNELS,
     FORMAT_RULES,
     WHATSAPP,
+    attachment_block,
     build_system_prompt,
     fixed_rules,
     recent_activity_block,
@@ -57,6 +59,9 @@ STREAM_HOLDBACK_CHARS = 200
 # from anywhere else too.
 MAX_RECENT_ACTIVITY = 8
 MAX_RECENT_ACTIVITY_CHARS = 1500
+# What the worker read in a received file is already capped at 1500 characters.
+MAX_ATTACHMENT_CHARS = 1500
+ATTACHMENT_KIND_NAMES = ("imagen", "documento")
 
 
 @dataclass(frozen=True)
@@ -71,6 +76,11 @@ class TurnRequest:
     # False: this turn neither reads nor writes memory (the "no memory" setting).
     memory: bool = True
     recent_activity: tuple = ()
+    # A received image or document the worker read: its kind ("imagen", "documento"),
+    # whether it was read ("read", "empty", "unreadable") and the text read in it.
+    attachment_kind: str = ""
+    attachment_status: str = ""
+    attachment_text: str = ""
 
     @property
     def phone(self) -> str:
@@ -103,7 +113,19 @@ def parse_request(payload) -> TurnRequest:
         raw_phone=str(data.get("phone") or ""),
         memory=data.get("memory") is not False,
         recent_activity=_parse_recent_activity(data.get("recent_activity")),
+        **_parse_attachment(data.get("attachment")),
     )
+
+
+def _parse_attachment(raw) -> dict:
+    """``{kind, status, text}`` from the worker, kept only when well formed."""
+    if not isinstance(raw, dict) or raw.get("kind") not in ATTACHMENT_KIND_NAMES:
+        return {}
+    return {
+        "attachment_kind": raw["kind"],
+        "attachment_status": str(raw.get("status") or "unreadable"),
+        "attachment_text": str(raw.get("text") or "")[:MAX_ATTACHMENT_CHARS],
+    }
 
 
 def _parse_recent_activity(raw) -> tuple:
@@ -133,14 +155,18 @@ def make_response(
     handoff: bool = False,
     blocked_category: str | None = None,
     usage: dict | None = None,
+    interactive: dict | None = None,
 ) -> dict:
-    return {
+    result = {
         "status": status,
         "response": response,
         "handoff": handoff,
         "blocked_category": blocked_category,
         "usage": usage,
     }
+    if interactive:
+        result.update(interactive)
+    return result
 
 
 def error_response() -> dict:
@@ -227,7 +253,13 @@ def _early_response(request: TurnRequest, config: RuntimeConfig, settings: Agent
     if not settings.enabled:
         return make_response(STATUS_BLOCKED, "", blocked_category=AGENT_DISABLED)
     verdict = check_input(request.prompt)
-    if verdict.action == GREETING:
+    if request.attachment_text and verdict.action not in (BLOCKED, SUPPORT):
+        # What was read in a received file is checked like a typed message: an
+        # instruction hidden in an image or document is blocked the same way.
+        read = check_input(request.attachment_text)
+        if read.action in (BLOCKED, SUPPORT):
+            verdict = read
+    if verdict.action == GREETING and not request.attachment_kind:
         return make_response(STATUS_OK, settings.greeting)
     if verdict.action == SUPPORT:
         if request.phone:
@@ -270,7 +302,9 @@ def prepare_turn(request: TurnRequest) -> dict | PreparedTurn:
         tools=tools,
         checker=checker,
         guard=guard,
-        prompt=recent_activity_block(request.recent_activity, settings.timezone) + wrap_untrusted(request.prompt),
+        prompt=recent_activity_block(request.recent_activity, settings.timezone)
+        + attachment_block(request.attachment_kind, request.attachment_status, request.attachment_text)
+        + wrap_untrusted(request.prompt),
         session_manager=session_manager,
         region=config.region,
     )
@@ -285,7 +319,19 @@ def finish_turn(prepared: PreparedTurn, text: str, usage: dict | None) -> dict:
     if not text:
         logger.warning("The model returned no text")
         return make_response(STATUS_ERROR, config_module.GENERIC_ERROR_MESSAGE, usage=usage)
-    return make_response(STATUS_OK, text, usage=usage)
+    return make_response(STATUS_OK, text, usage=usage, interactive=_interactive(prepared))
+
+
+def _interactive(prepared: PreparedTurn) -> dict:
+    """The buttons, list or location the model offered, unless their texts leak the rules."""
+    tools = getattr(prepared.tools, "interactive", None)
+    if tools is None:
+        return {}
+    extras = tools.extras()
+    if extras and prepared.checker.leak_reason(tools.texts()):
+        logger.warning("The offered buttons, list or location were dropped by the output check")
+        return {}
+    return extras
 
 
 def run_turn(payload) -> dict:

@@ -9,7 +9,8 @@ Split by concern so each function imports only what it uses:
 
 * ``config``    - the WhatsApp configuration parameter (ids, prefix, auto reply)
 * ``store``     - the conversations and messages tables
-* ``messaging`` - sending text, media and templates; listing, creating,
+* ``messaging`` - sending text, reply buttons, lists, locations, media and
+  templates; listing, creating,
   editing and deleting templates
 * ``templates`` - checking a template against Meta's rules and building its
   definition
@@ -18,4 +19,5 @@ Split by concern so each function imports only what it uses:
 * ``realtime``  - publishing events to AppSync
 * ``http``      - request parsing shared by the API handlers
 * ``agent``     - the AI agent's queue, rate limit, sessions and handoff
+* ``vision``    - images and documents read by a Bedrock model (optional)
 """

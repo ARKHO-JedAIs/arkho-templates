@@ -15,6 +15,21 @@ customer. For each job:
 5. when the agent fails, the conversation goes to a person with an internal
    notice; the customer never gets an error.
 
+Optional features, each off until its variable is set (the job then goes as before):
+
+* Vision (``AGENT_VISION_MODEL_ID``): an image arrives with ``image`` and a document
+  (PDF, Excel, Word, CSV, text) with ``document`` (``{key, mimeType, filename}``). A
+  Bedrock model reads it (``common.whatsapp.vision``; of a document only what the caption
+  asks for) and the agent gets the caption plus that text as ``attachment``, stored on the
+  received message as its ``transcript``.
+* Interactive answers: an agent answer may carry ``buttons``, ``list`` and ``location``
+  (``common.whatsapp.interactive``). Buttons or a list take the answer text as their body
+  when it fits (stored as an ``interactive`` message, ``body [Title] [Title]``), else the
+  text goes first and they follow; if the interactive send fails the plain text goes. A
+  location is a pin sent after the text. Their failure never fails the turn.
+* Narration (``AGENT_NARRATION_MODEL_ID``): the answer read aloud is first retold as
+  natural speech (``speech.narrate``), and that retelling is the audio's transcript.
+
 ``handoff: true`` means the agent's own handoff tool already handed the
 conversation over; its reply (the handoff message) is still sent.
 
@@ -31,7 +46,20 @@ import boto3
 from botocore.config import Config
 
 from common import get_logger
-from common.whatsapp import agent, config, media, messaging, realtime, speech, store, transcription, usage, voice
+from common.whatsapp import (
+    agent,
+    config,
+    interactive,
+    media,
+    messaging,
+    realtime,
+    speech,
+    store,
+    transcription,
+    usage,
+    vision,
+    voice,
+)
 
 logger = get_logger(__name__)
 
@@ -56,6 +84,12 @@ OFFENSE_CATEGORIES = frozenset(
 
 # WhatsApp rejects a text over 4096 characters; a little margin under it.
 MAX_TEXT_CHARS = 4000
+IMAGE_PLACEHOLDER = "[Imagen]"
+DOCUMENT_PLACEHOLDER = "[Documento]"
+# Received files the vision model reads: job field, the placeholder ws-handler writes, its name.
+READ_FILES = (("image", IMAGE_PLACEHOLDER, "imagen"), ("document", DOCUMENT_PLACEHOLDER, "documento"))
+# The body of the buttons or list that follow an answer too long to be their body.
+CHOOSE_BODY = "Elige una opción:"
 # What an agent that does not remember between messages may still be told: what it
 # never took part in. Its own earlier answers and the customer's earlier messages stay out.
 CONTEXT_WITHOUT_HISTORY = ("template", "team", "auto_reply")
@@ -151,6 +185,8 @@ def invoke_agent(job: dict) -> dict:
         # agent's handoff tool uses it, to find the conversation.
         "phone": job["phone"],
     }
+    if isinstance(job.get("attachment"), dict):
+        body["attachment"] = job["attachment"]
     activity = recent_activity_for(job)
     if activity:
         body["recent_activity"] = activity
@@ -219,6 +255,112 @@ def send_reply(job: dict, text: str, sent_by: str = agent.SENT_BY_AGENT) -> None
             logger.error(format_exc())
 
 
+def _store_sent(phone: str, message_type: str, text: str, message_id: str | None, **extra) -> None:
+    """Stores and announces a message that already reached the customer: a failure is only logged."""
+    try:
+        sent = store.save_message(
+            phone,
+            store.OUTBOUND,
+            message_type,
+            text,
+            message_id=message_id,
+            sent_by=agent.SENT_BY_AGENT,
+            status="sent",
+            **extra,
+        )
+        realtime.announce_message(realtime.MESSAGE_SENT, sent, store.touch_conversation(sent))
+    except Exception:  # noqa: BLE001
+        logger.error("A %s message to %s was sent but not stored", message_type, phone[-4:])
+        logger.error(format_exc())
+
+
+def offer_choices(job: dict, body: str, offer: dict) -> bool:
+    """Sends ``body`` with the answer's buttons or list; False when WhatsApp refused it."""
+    phone = job["phone"]
+    origination = job.get("origination_phone_number_id") or None
+    try:
+        if "buttons" in offer:
+            message_id = messaging.send_buttons(phone, body, offer["buttons"], origination)
+            labels = [b["title"] for b in offer["buttons"]]
+        else:
+            message_id = messaging.send_list(phone, body, offer["list"]["button"], offer["list"]["rows"], origination)
+            labels = [row["title"] for row in offer["list"]["rows"]]
+    except Exception:  # noqa: BLE001
+        logger.error("Interactive options for %s could not be sent", phone[-4:])
+        logger.error(format_exc())
+        return False
+    _store_sent(phone, "interactive", interactive.stored_text(body, labels), message_id)
+    return True
+
+
+def send_location_pin(job: dict, place: dict) -> None:
+    """The answer's location as a native pin, stored like a received one. Never fails the turn."""
+    phone = job["phone"]
+    origination = job.get("origination_phone_number_id") or None
+    try:
+        message_id = messaging.send_location(
+            phone,
+            place["latitude"],
+            place["longitude"],
+            place.get("name", ""),
+            place.get("address", ""),
+            origination,
+        )
+    except Exception:  # noqa: BLE001
+        logger.error("The location for %s could not be sent", phone[-4:])
+        logger.error(format_exc())
+        return
+    label = place.get("name") or place.get("address") or ""
+    _store_sent(phone, "location", f"{interactive.LOCATION_PLACEHOLDER} {label}".strip(), message_id, payload=place)
+
+
+def send_answer(job: dict, text: str, result: dict) -> None:
+    """The agent's answer: its text, with the buttons or list it offered and then its location.
+
+    The text is the body of the buttons or list when it fits (one message, no repetition);
+    otherwise it goes first and they follow under a short body. When the interactive send
+    fails the plain text goes instead, so the customer always gets the answer."""
+    offer = interactive.offer(result)
+    kind = "buttons" if "buttons" in offer else "list"
+    fits = len(text) <= min(interactive.body_limit(kind), MAX_TEXT_CHARS)
+    delivered = bool(offer) and fits and offer_choices(job, text, offer)
+    if not delivered:
+        send_reply(job, text)
+        if offer and not fits:
+            offer_choices(job, CHOOSE_BODY, offer)
+    place = interactive.location(result.get("location"))
+    if place:
+        send_location_pin(job, place)
+
+
+def read_file(job: dict, field: str, question: str = "") -> str | None:
+    """The text read in the job's image or document (``field``), stored on the received
+    message; None if it could not be read."""
+    stored = job.get(field) if isinstance(job.get(field), dict) else {}
+    phone = job["phone"]
+    try:
+        text = vision.read(
+            str(stored.get("key") or ""),
+            str(stored.get("mimeType") or ""),
+            question=question,
+            filename=str(stored.get("filename") or ""),
+        )
+    except Exception:  # noqa: BLE001
+        logger.error("The %s of %s could not be read", field, phone[-4:])
+        logger.error(format_exc())
+        return None
+    if text and job.get("message_id"):
+        # Only for the web: the agent already has the text, a failure is logged.
+        try:
+            updated = store.mark_message(job["message_id"], transcript=text)
+            if updated:
+                realtime.publish(phone, realtime.MESSAGE_UPDATED, payload=media.exposed(updated))
+        except Exception:  # noqa: BLE001
+            logger.error("Text read from the %s of %s not stored", field, phone[-4:])
+            logger.error(format_exc())
+    return text
+
+
 def transcribe_audio(job: dict) -> str:
     """The text of the job's voice note, stored on the received message; empty if none."""
     audio = job["audio"]
@@ -255,7 +397,8 @@ def send_audio_reply(job: dict, text: str) -> None:
     phone = job["phone"]
     origination = job.get("origination_phone_number_id") or None
     try:
-        audio = speech.synthesize(text)
+        story = speech.narrate(text)
+        audio = speech.synthesize(story)
         key = media.upload_outbound(audio, speech.MIME_TYPE)
         message_id = messaging.send_media(phone, "audio", media.post_to_whatsapp(key, origination), origination_phone_number_id=origination)
         sent = store.save_message(
@@ -267,7 +410,7 @@ def send_audio_reply(job: dict, text: str) -> None:
             sent_by=agent.SENT_BY_AGENT,
             status="sent",
             media={"key": key, "mimeType": speech.MIME_TYPE, "size": len(audio)},
-            transcript=speech.speakable(text),
+            transcript=speech.speakable(story),
         )
         realtime.announce_message(realtime.MESSAGE_SENT, media.exposed(sent), store.touch_conversation(sent))
     except ValueError:
@@ -324,6 +467,16 @@ def answer_job(job: dict, turn: dict) -> str:
             return "audio_unreadable"
         job = {**job, "text": text}
 
+    if vision.enabled():
+        for field, placeholder, kind in READ_FILES:
+            if field in job:
+                caption = str(job.get("text") or "").removeprefix(placeholder).strip()
+                seen = read_file(job, field, caption)
+                # The caption is the user's message; what was read goes apart, presented by the
+                # agent as read by the system, so the model does not take it for a user's claim.
+                job = {**job, "text": vision.caption_or_default(caption, kind), "attachment": vision.attachment(kind, seen)}
+                break
+
     turn["started"] = time.perf_counter()
     try:
         result = invoke_agent(job)
@@ -359,7 +512,7 @@ def answer_job(job: dict, turn: dict) -> str:
 
     if reply:
         try:
-            send_reply(job, reply)
+            send_answer(job, reply, result)
         except Exception:  # noqa: BLE001
             logger.error("Could not send the agent reply to %s", phone[-4:])
             logger.error(format_exc())

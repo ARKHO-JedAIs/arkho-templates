@@ -274,6 +274,82 @@ describe('AgentFactory', () => {
     });
   });
 
+  describe('optional features (vision, narration, interactive replies)', () => {
+    const HAIKU = 'us.anthropic.claude-haiku-4-5';
+    const workerEnvironment = (template: Template): Record<string, string> =>
+      (Object.values(
+        template.findResources('AWS::Lambda::Function', { Properties: { FunctionName: `${PREFIX}-whatsapp-agent-worker` } })
+      )[0] as any).Properties.Environment.Variables;
+    const workerStatements = (template: Template) => statementsOf(template, 'WhatsAppFactoryagentworker');
+
+    it('are all off by default: no variable, no extra Bedrock or S3 permission, same timeout', () => {
+      const template = agentcore();
+      const environment = workerEnvironment(template);
+      expect(Object.keys(environment)).not.toContain('AGENT_VISION_MODEL_ID');
+      expect(Object.keys(environment)).not.toContain('AGENT_NARRATION_MODEL_ID');
+      expect(workerStatements(template).filter((s) => String(s.Sid ?? '').startsWith('Invoke'))).toEqual([]);
+      expect(actionsOf(workerStatements(template))).not.toContain('s3:GetObject');
+      template.hasResourceProperties('AWS::BedrockAgentCore::Runtime', {
+        EnvironmentVariables: Match.not(Match.objectLike({ AGENT_INTERACTIVE_REPLIES: Match.anyValue() })),
+      });
+    });
+
+    it('vision gives the worker the model, read access to the received files and exactly that model to invoke', () => {
+      const template = variant('vision', { visionModelId: HAIKU });
+      expect(workerEnvironment(template).AGENT_VISION_MODEL_ID).toBe(HAIKU);
+      expect(workerEnvironment(template).WHATSAPP_MEDIA_BUCKET_NAME).toBeDefined();
+      template.hasResourceProperties('AWS::Lambda::Function', { FunctionName: `${PREFIX}-whatsapp-agent-worker`, Timeout: 180 });
+      const statements = workerStatements(template);
+      const bySid = (sid: string) => statements.find((s) => s.Sid === sid)!;
+      expect(JSON.stringify(bySid('InvokeVisionInferenceProfile').Resource)).toContain(`:inference-profile/${HAIKU}`);
+      expect(JSON.stringify(bySid('InvokeVisionModelThroughProfile').Resource)).toContain(':bedrock:*::foundation-model/anthropic.claude-haiku-4-5"');
+      expect(JSON.stringify(bySid('InvokeVisionModelThroughProfile').Condition)).toContain(`inference-profile/${HAIKU}`);
+      const reads = statements.filter((s) => actionsOf([s]).includes('s3:GetObject'));
+      expect(reads).toHaveLength(1);
+      expect(JSON.stringify(reads[0].Resource)).toContain('media/*');
+      expect(actionsOf(statements)).not.toContain('bedrock:*');
+      expect(actionsOf(statements)).not.toContain('s3:PutObject');
+      expect(JSON.stringify(statements)).not.toContain('PostWhatsAppMessageMedia');
+    });
+
+    it('vision works together with voice: one read statement and the longer timeout', () => {
+      const template = variant('vision-voice', { visionModelId: HAIKU, voiceProvider: 'polly' });
+      expect(workerEnvironment(template).AGENT_VISION_MODEL_ID).toBe(HAIKU);
+      template.hasResourceProperties('AWS::Lambda::Function', { FunctionName: `${PREFIX}-whatsapp-agent-worker`, Timeout: 210 });
+    });
+
+    it('narration needs the polly voice and invokes exactly its own model', () => {
+      const template = variant('narration', { voiceProvider: 'polly', narrationModelId: HAIKU });
+      expect(workerEnvironment(template).AGENT_NARRATION_MODEL_ID).toBe(HAIKU);
+      template.hasResourceProperties('AWS::Lambda::Function', { FunctionName: `${PREFIX}-whatsapp-agent-worker`, Timeout: 240 });
+      const statements = workerStatements(template);
+      expect(JSON.stringify(statements.find((s) => s.Sid === 'InvokeNarrationInferenceProfile')!.Resource)).toContain(`:inference-profile/${HAIKU}`);
+      expect(statements.some((s) => String(s.Sid).startsWith('InvokeVision'))).toBe(false);
+    });
+
+    it('narration without the polly voice does nothing', () => {
+      const template = variant('narration-no-voice', { narrationModelId: HAIKU });
+      expect(Object.keys(workerEnvironment(template))).not.toContain('AGENT_NARRATION_MODEL_ID');
+      expect(workerStatements(template).some((s) => String(s.Sid).startsWith('InvokeNarration'))).toBe(false);
+    });
+
+    it('a foundation model id is scoped to that model in this region', () => {
+      const template = variant('vision-foundation', { visionModelId: 'anthropic.claude-3-5-haiku-20241022-v1:0' });
+      const statement = workerStatements(template).find((s) => s.Sid === 'InvokeVisionModel')!;
+      expect(JSON.stringify(statement.Resource)).toContain(':bedrock:us-east-1::foundation-model/anthropic.claude-3-5-haiku-20241022-v1:0"');
+    });
+
+    it('interactive replies reach the agent runtime and the Lambda variant', () => {
+      variant('interactive', { interactiveReplies: true }).hasResourceProperties('AWS::BedrockAgentCore::Runtime', {
+        EnvironmentVariables: Match.objectLike({ AGENT_INTERACTIVE_REPLIES: 'true' }),
+      });
+      variant('interactive-lambda', { runtime: 'lambda', interactiveReplies: true }).hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: `${PREFIX}-agent`,
+        Environment: { Variables: Match.objectLike({ AGENT_INTERACTIVE_REPLIES: 'true' }) },
+      });
+    });
+  });
+
   describe('memory', () => {
     it('conversation keeps only the short-term events, 30 days, deleted outside prod', () => {
       const template = agentcore();

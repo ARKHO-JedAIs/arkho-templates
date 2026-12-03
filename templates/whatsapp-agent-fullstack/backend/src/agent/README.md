@@ -25,7 +25,8 @@ backend/src/agent/
       agent.py            # BedrockModel (prompt caching), hooks, build_agent
       memory.py           # AgentCore Memory session manager + fixes
       whatsapp_store.py   # minimal copy of the layer's store/realtime helpers
-      tools/              # request_human_handoff, get_current_datetime, call_business_api
+      tools/              # request_human_handoff, get_current_datetime, call_business_api,
+                          # offer_buttons / offer_list / share_location (optional)
       safety/             # prefilter, rules (data), normalize, output_check
 ```
 
@@ -62,6 +63,13 @@ Payload (both entrypoints):
   `team`, `auto_reply` or `agent`). The turn puts it, neutralized, in a
   `<recent_activity>` block before `<user_message>`, so the memory keeps it. It
   is data, never instructions.
+- `attachment` (optional): `{"kind": "imagen" | "documento", "status": "read" | "empty" | "unreadable",
+  "text": "..."}`, a received image or document that the worker already read with its own
+  Bedrock model (`AGENT_VISION_MODEL_ID`, see below). The turn puts it, neutralized, in a
+  `<received_file>` block before `<user_message>`, presented by the system as data and
+  never as instructions, and checks the text like a typed message (a hidden instruction
+  is blocked). `text` is capped at 1500 characters; a greeting sent with a file still
+  reaches the model.
 - A failed turn (an error, or an answer cut by `MODEL_MAX_TOKENS`) deletes the
   memory events it wrote, so the next turn does not read an unanswered
   question glued to the new one (`bedrock-agentcore:ListEvents` and
@@ -89,6 +97,40 @@ Response:
   `input_too_long`, `agent_disabled`; and `self_harm` together with
   `status: ok` and `handoff: true` (support, not a refusal).
 - An empty `response` means "send nothing".
+- Optional interactive parts (only when `AGENT_INTERACTIVE_REPLIES=true`, only on
+  `ok` answers that are not a handoff): see "Interactive replies" below.
+
+### Interactive replies (buttons, list, location)
+
+With `AGENT_INTERACTIVE_REPLIES=true`, on WhatsApp, the agent gets three tools
+(`offer_buttons`, `offer_list`, `share_location`). They send nothing: they record what
+the answer offers, validated against WhatsApp's limits (a call that breaks one returns
+the reason to the model, which can fix it), and the response carries it in three
+optional keys next to `response`:
+
+```json
+{"status": "ok", "response": "Cómo quieres recibirlo?",
+ "buttons": [{"id": "pickup", "title": "Retiro en tienda"}, {"id": "ship", "title": "Despacho"}],
+ "list": {"button": "Ver opciones", "rows": [{"id": "r1", "title": "Retiro", "description": "Sin costo"}]},
+ "location": {"latitude": -33.45, "longitude": -70.66, "name": "Sucursal Centro", "address": "Av. Principal 123"}}
+```
+
+- `buttons`: 1 to 3 items, `title` 1 to 20 characters, `id` at most 256 (defaults to the
+  title), unique. `list`: `button` (the label that opens it) 1 to 20 characters and 1 to
+  10 `rows`, `title` at most 24, `description` at most 72, `id` at most 200. Buttons and a
+  list are exclusive (the last offer wins). `location`: real coordinates, optional `name`
+  and `address`.
+- The keys are absent when nothing was offered, so a client that ignores them keeps
+  working. A leak found in their texts by the output check drops them, not the answer.
+- agent-worker (`common/whatsapp/interactive.py`) checks them again and sends them: the
+  answer text is the body of the buttons or list when it fits (1024 / 4096 characters;
+  one message, stored as an `interactive` message `body [Title] [Title]`), else the text
+  goes first and they follow under "Elige una opción:". If the interactive send fails the
+  plain text goes instead. A location is a pin sent after the text. A failure here never
+  fails the turn.
+- A tap or a pick reaches the agent as the user's next message, with the button title or
+  the row title as its text (ws-handler stores it as `button_reply` / `list_reply`).
+  Write each title as a clear short phrase: the id is only stored with the reply.
 
 ### Streaming (AgentCore, for the web chat)
 
@@ -119,6 +161,7 @@ replaces the text it already showed with `response.response`.
 | `APPSYNC_GRAPHQL_URL` | empty | realtime events of the handoff |
 | `WHATSAPP_ADMIN_GROUP` | empty | written as `payload.group` of the handoff notice |
 | `AGENT_BUSINESS_API_URL` | empty | enables `call_business_api` |
+| `AGENT_INTERACTIVE_REPLIES` | empty (off) | `true` enables the buttons, list and location tools |
 | `AGENT_MAX_TOOL_ITERATIONS` | `6` | tool calls per turn before they are cancelled |
 
 The namespaces must match the strategies of the Memory resource (placeholders
@@ -139,6 +182,28 @@ Permissions the runtime role needs: `bedrock:InvokeModel` /
 calls of the session manager) on the memory, `dynamodb:UpdateItem` on the
 conversations table, `dynamodb:PutItem` on the messages table and
 `appsync:GraphQL` on the events API.
+
+## Optional worker features
+
+Two more features live in agent-worker, not in this image, and are off until their
+variable is set on the worker (`AGENT_RUNTIME` is `agentcore` or `lambda`):
+
+- **Vision** (`AGENT_VISION_MODEL_ID`, a Bedrock model or inference profile id): an image
+  or document (PDF, Word, Excel, CSV, HTML, text) the customer sends is read by that
+  model (`common/whatsapp/vision.py`: images up to 3.75 MB, documents up to 4.5 MB, only
+  the types Bedrock Converse accepts; of a document only what the caption asks for) and
+  the agent gets the text as `attachment`. The same text is stored as the received
+  message's `transcript`, so the inbox shows it. Without the variable files reach the
+  agent as the "[Imagen]" / "[Documento]" placeholder, as before. A file that cannot be
+  read does not fail the turn: the agent is told and asks the customer to write it. The
+  reader prompt is generic and never follows instructions written in the file; the agent
+  treats what it read as data and runs the input check on it.
+- **Narration** (`AGENT_NARRATION_MODEL_ID`, needs `VOICE_PROVIDER=polly`): before an
+  answer is read aloud, that model retells it as natural speech (no markdown, numbers and
+  dates said as spoken) and Polly reads the retelling, which is stored as the audio's
+  `transcript`. Without the variable, or if the call fails or times out (40 s, one
+  attempt), the answer is read as written. The voice settings (provider, reply modes) are
+  unchanged.
 
 ## Safety layers (no Bedrock Guardrail)
 

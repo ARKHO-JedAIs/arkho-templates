@@ -380,8 +380,9 @@ def hand_to_agent(message: dict, origination_phone_number_id: str) -> str:
             "actor_id": agent.actor_id(phone),
             "origination_phone_number_id": origination_phone_number_id,
         }
-    if message.get("audio"):
-        job["audio"] = message["audio"]
+    for field in ("audio", "image", "document"):
+        if message.get(field):
+            job[field] = message[field]
     agent.enqueue(job)
     return ""
 
@@ -460,6 +461,14 @@ def handle_message(message: dict, origination_phone_number_id: str) -> None:
             "key": stored_media["key"],
             "mimeType": stored_media.get("mimeType", ""),
             "voice": bool(stored_media.get("voice")),
+        }
+
+    if message["type"] in ("image", "document"):
+        # What agent-worker reads when vision is on; an empty key means the download failed.
+        message[message["type"]] = {
+            "key": (stored_media or {}).get("key", ""),
+            "mimeType": (stored_media or {}).get("mimeType", ""),
+            "filename": str((message.get("media") or {}).get("filename") or ""),
         }
 
     # The message is stored: from here on a failure must not fail the

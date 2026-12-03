@@ -50,6 +50,10 @@ const AGENT_LAMBDA_TIMEOUT = Duration.seconds(120);
 const WORKER_TIMEOUT_SECONDS = 150;
 // A voice note waits for Amazon Transcribe (up to 60 s) before the agent runs.
 const VOICE_WORKER_TIMEOUT_SECONDS = 210;
+// Reading a received file adds one Bedrock call (30 s at most) before the agent runs.
+const VISION_WORKER_TIMEOUT_SECONDS = 180;
+// A narration (40 s at most) goes between the agent's answer and the audio.
+const NARRATION_WORKER_TIMEOUT_SECONDS = 240;
 const TRANSCRIBE_JOB_NAME_PREFIX = 'wa-transcribe-';
 
 // Polly has no Chilean Spanish: es-US Lupe (neural) is the closest neutral voice.
@@ -213,7 +217,13 @@ export class AgentFactory extends Construct {
     const settingsParameterName = this.promptParameter.getParameterName(SETTINGS_KEY);
     const voiceOn = agent.voiceProvider === 'polly';
     const voiceParameterName = voiceOn ? this.promptParameter.getParameterName(VOICE_KEY) : '';
-    const workerTimeoutSeconds = voiceOn ? VOICE_WORKER_TIMEOUT_SECONDS : WORKER_TIMEOUT_SECONDS;
+    const visionModelId = agent.visionModelId ?? '';
+    const narrationModelId = voiceOn ? agent.narrationModelId ?? '' : '';
+    const workerTimeoutSeconds = Math.max(
+      voiceOn ? VOICE_WORKER_TIMEOUT_SECONDS : WORKER_TIMEOUT_SECONDS,
+      visionModelId ? VISION_WORKER_TIMEOUT_SECONDS : 0,
+      narrationModelId ? NARRATION_WORKER_TIMEOUT_SECONDS : 0
+    );
 
     if (agent.memoryMode !== 'off') {
       this.memory = new AgentCoreMemoryConstruct(this, 'Memory', {
@@ -247,6 +257,7 @@ export class AgentFactory extends Construct {
       APPSYNC_GRAPHQL_URL: whatsappFactory.eventsApi.graphqlUrl,
       ...(adminGroup ? { WHATSAPP_ADMIN_GROUP: adminGroup } : {}),
       ...(agent.businessApiUrl ? { AGENT_BUSINESS_API_URL: agent.businessApiUrl } : {}),
+      ...(agent.interactiveReplies ? { AGENT_INTERACTIVE_REPLIES: 'true' } : {}),
     };
 
     // One asset for both variants: `cdk deploy` builds and pushes it (Docker
@@ -331,12 +342,25 @@ export class AgentFactory extends Construct {
         tables: 'write',
         sends: true,
         // Voice: it stores and sends the audio answers and reads the received voice notes.
-        ...(voiceOn ? { media: 'send' as const } : {}),
+        // Vision alone only reads the received files.
+        ...(voiceOn ? { media: 'send' as const } : visionModelId ? { media: 'read-inbound' as const } : {}),
         timeoutSeconds: workerTimeoutSeconds,
       },
-      { ...invokeTarget, ...(voiceOn ? { VOICE_SETTINGS_PARAMETER_NAME: voiceParameterName } : {}) }
+      {
+        ...invokeTarget,
+        ...(voiceOn ? { VOICE_SETTINGS_PARAMETER_NAME: voiceParameterName } : {}),
+        ...(visionModelId ? { AGENT_VISION_MODEL_ID: visionModelId } : {}),
+        ...(narrationModelId ? { AGENT_NARRATION_MODEL_ID: narrationModelId } : {}),
+      }
     );
     if (voiceOn) this.addVoice(worker.function, whatsappFactory, voiceParameterName, prefix);
+    // Bedrock invoke for exactly these models, one statement set each (a Sid is unique in a policy).
+    for (const [sidPrefix, modelId] of [['Vision', visionModelId], ['Narration', narrationModelId]] as const) {
+      if (!modelId) continue;
+      for (const statement of bedrockInvokeStatements(Stack.of(this), modelId, sidPrefix)) {
+        worker.function.addToRolePolicy(statement);
+      }
+    }
     // Maximum concurrency on the event source instead of reserved concurrency:
     // it caps the agent turns without throttling the poller or reserving
     // account capacity.
@@ -513,14 +537,14 @@ export function claudeFamilyStatements(stack: Stack): iam.PolicyStatement[] {
   ];
 }
 
-export function bedrockInvokeStatements(stack: Stack, modelId: string): iam.PolicyStatement[] {
+export function bedrockInvokeStatements(stack: Stack, modelId: string, sidPrefix = 'Agent'): iam.PolicyStatement[] {
   const { account, partition, region } = stack;
   const actions = ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'];
   const [geography, ...rest] = modelId.split('.');
   if (!INFERENCE_PROFILE_GEOGRAPHIES.includes(geography) || rest.length < 2) {
     return [
       new iam.PolicyStatement({
-        sid: 'InvokeAgentModel',
+        sid: `Invoke${sidPrefix}Model`,
         actions,
         resources: [`arn:${partition}:bedrock:${region}::foundation-model/${modelId}`],
       }),
@@ -528,9 +552,9 @@ export function bedrockInvokeStatements(stack: Stack, modelId: string): iam.Poli
   }
   const profileArn = `arn:${partition}:bedrock:${region}:${account}:inference-profile/${modelId}`;
   return [
-    new iam.PolicyStatement({ sid: 'InvokeAgentInferenceProfile', actions, resources: [profileArn] }),
+    new iam.PolicyStatement({ sid: `Invoke${sidPrefix}InferenceProfile`, actions, resources: [profileArn] }),
     new iam.PolicyStatement({
-      sid: 'InvokeAgentModelThroughProfile',
+      sid: `Invoke${sidPrefix}ModelThroughProfile`,
       actions,
       resources: [`arn:${partition}:bedrock:*::foundation-model/${rest.join('.')}`],
       conditions: { StringLike: { 'bedrock:InferenceProfileArn': profileArn } },

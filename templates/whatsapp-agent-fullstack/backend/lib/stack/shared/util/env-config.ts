@@ -106,6 +106,21 @@ export interface AgentConfig {
    * (Amazon Polly) and the Voz screen; `none` (the default) deploys none of it.
    */
   voiceProvider?: VoiceProviderName;
+  /**
+   * AGENT_VISION_MODEL_ID: Bedrock model (or inference profile) id that reads the images and
+   * documents customers send, for the agent. Unset = files reach the agent as a placeholder.
+   */
+  visionModelId?: string;
+  /**
+   * AGENT_NARRATION_MODEL_ID: Bedrock model id that retells an answer as natural speech before
+   * Polly reads it. Needs VOICE_PROVIDER=polly. Unset = the answer is read as it is.
+   */
+  narrationModelId?: string;
+  /**
+   * AGENT_INTERACTIVE_REPLIES: lets the agent offer reply buttons, a list or a location pin
+   * with its answer (true); unset or false = text answers only.
+   */
+  interactiveReplies?: boolean;
 }
 
 /** A Bedrock model id (`anthropic.claude-...`) or inference profile id (`us.anthropic.claude-...`). */
@@ -153,6 +168,16 @@ function choiceEnv<T extends string>(name: string, choices: readonly T[], fallba
   return value as T;
 }
 
+/** An optional Bedrock model or inference profile id: unset (or empty) is undefined, a malformed one fails fast. */
+function optionalModelId(name: string): string | undefined {
+  const value = optionalEnv(name);
+  if (value !== undefined && !BEDROCK_MODEL_ID_PATTERN.test(value)) {
+    console.error(`Error: ${name} must be empty or a Bedrock model or inference profile id, e.g. us.anthropic.claude-haiku-4-5`);
+    process.exit(1);
+  }
+  return value;
+}
+
 /**
  * The agent settings. An unset AGENT_RUNTIME means no agent, so a project
  * generated before the agent existed keeps deploying exactly as it did.
@@ -182,6 +207,14 @@ function agentEnv(): AgentConfig {
 
   const voiceProvider = choiceEnv('VOICE_PROVIDER', VOICE_PROVIDERS, 'none');
 
+  const visionModelId = optionalModelId('AGENT_VISION_MODEL_ID');
+  let narrationModelId = optionalModelId('AGENT_NARRATION_MODEL_ID');
+  if (narrationModelId && voiceProvider !== 'polly') {
+    console.warn('Warning: AGENT_NARRATION_MODEL_ID is ignored unless VOICE_PROVIDER=polly');
+    narrationModelId = undefined;
+  }
+  const interactiveReplies = process.env.AGENT_INTERACTIVE_REPLIES?.trim().toLowerCase() === 'true';
+
   const businessApiUrl = optionalEnv('AGENT_BUSINESS_API_URL');
   if (businessApiUrl !== undefined && !/^https:\/\/[^\s]+$/.test(businessApiUrl)) {
     console.error('Error: AGENT_BUSINESS_API_URL must be empty or an https:// URL');
@@ -196,6 +229,9 @@ function agentEnv(): AgentConfig {
     rateLimitPerHour: rateLimit === undefined ? DEFAULT_AGENT_RATE_LIMIT_PER_HOUR : rateLimit === '' ? null : Number(rateLimit),
     businessApiUrl,
     voiceProvider,
+    visionModelId,
+    narrationModelId,
+    interactiveReplies,
   };
 }
 
