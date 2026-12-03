@@ -16,7 +16,7 @@ import uuid
 
 import boto3
 
-from . import config
+from . import config, interactive
 
 MEDIA_BUCKET_NAME = os.environ.get("WHATSAPP_MEDIA_BUCKET_NAME", "")
 
@@ -247,8 +247,10 @@ def presign_download(key: str, filename: str = "") -> str:
 def exposed(item: dict | None) -> dict | None:
     """The message as the web may see it: ``media.key`` swapped for a presigned ``url``.
 
-    A URL that cannot be signed leaves that one message without it.
+    A URL that cannot be signed leaves that one message without it. The stored
+    ``options`` of an interactive message are exposed as ``buttonOptions``.
     """
+    item = interactive.with_button_options(item)
     if not item or not isinstance(item.get("media"), dict):
         return item
     media = dict(item["media"])

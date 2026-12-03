@@ -38,7 +38,7 @@ from datetime import datetime, timedelta
 from traceback import format_exc
 
 from common import get_logger
-from common.whatsapp import agent, agent_settings, config, interactive, media, messaging, realtime, store, usage
+from common.whatsapp import agent, agent_settings, choice, config, interactive, media, messaging, realtime, store, usage
 
 logger = get_logger(__name__)
 
@@ -80,20 +80,7 @@ AUTO_REPLY_TYPES = {
 # Inbound types that do not open WhatsApp's 24 hour window.
 NO_WINDOW_TYPES = {"system"}
 
-# The question a customer gets when a conversation left with a person was idle
-# for longer than the configured timeout, and its two reply buttons.
-CHOOSE_ASSISTANT = "choose_assistant"
-CHOOSE_PERSON = "choose_person"
-CHOICE_BODY = "Hace un rato que no conversamos. ¿Con quién prefieres seguir?"
-CHOICE_BUTTONS = [
-    {"id": CHOOSE_ASSISTANT, "title": "Asistente virtual"},
-    {"id": CHOOSE_PERSON, "title": "Una persona"},
-]
-CHOICE_PERSON_ACK = "Listo, te seguirá atendiendo una persona."
-CHOICE_ASKED_NOTICE = "Se preguntó al cliente si prefiere seguir con el asistente o con una persona"
-CHOICE_ASSISTANT_NOTICE = "El cliente volvió con el Agente IA"
-CHOICE_PERSON_NOTICE = "El cliente eligió seguir con una persona"
-CUSTOMER_BY = "customer"
+CHOOSE_ASSISTANT = choice.CHOOSE_ASSISTANT
 
 RAW_LIMIT = 4000
 REFERRAL_FIELDS = ("source_url", "source_type", "source_id", "headline", "body", "media_type", "ctwa_clid")
@@ -385,21 +372,7 @@ def hand_to_agent(message: dict, origination_phone_number_id: str) -> str:
     if not agent.take_turn(phone):
         logger.info("Agent rate limit reached for %s", phone[-4:])
         return agent.RATE_LIMITED_TEXT if agent.claim_rate_notice(phone) else ""
-    session = agent.resolve_session(phone, message["message_id"])
-    job = {
-            "phone": phone,
-            "message_id": message["message_id"],
-            "text": message["text"],
-            "user_name": message["name"],
-            "session_id": session["session_id"],
-            "memory": session["memory"],
-            "actor_id": agent.actor_id(phone),
-            "origination_phone_number_id": origination_phone_number_id,
-        }
-    for field in ("audio", "image", "document"):
-        if message.get(field):
-            job[field] = message[field]
-    agent.enqueue(job)
+    agent.enqueue(agent.build_job(message, origination_phone_number_id))
     return ""
 
 
@@ -408,7 +381,7 @@ def choice_of(message: dict) -> str:
     if message["type"] != "button_reply":
         return ""
     chosen = str((message.get("payload") or {}).get("id") or "")
-    return chosen if chosen in (CHOOSE_ASSISTANT, CHOOSE_PERSON) else ""
+    return chosen if chosen in choice.CHOICES else ""
 
 
 def _moment(value) -> datetime | None:
@@ -427,19 +400,6 @@ def idle_too_long(previous: dict, saved: dict) -> bool:
     return now - last > timedelta(minutes=timeout)
 
 
-def _notice(phone: str, kind: str, text: str) -> None:
-    try:
-        notice = store.save_notice(phone, kind, CUSTOMER_BY, text)
-        realtime.publish(phone, realtime.CONVERSATION_EVENT, payload=notice, message=text)
-    except Exception:  # noqa: BLE001
-        logger.error(format_exc())
-
-
-def _announce_control(phone: str, conversation: dict) -> None:
-    realtime.publish(phone, realtime.CONTROL_CHANGED, payload=store.conversation_view(conversation))
-    realtime.announce_conversation(conversation)
-
-
 def ask_choice(message: dict, origination_phone_number_id: str) -> None:
     """Asks the customer, with buttons, whether to continue with the assistant or a person.
 
@@ -455,7 +415,9 @@ def ask_choice(message: dict, origination_phone_number_id: str) -> None:
     if claimed is None:
         return
     try:
-        message_id = messaging.send_buttons(phone, CHOICE_BODY, CHOICE_BUTTONS, origination_phone_number_id or None)
+        message_id = messaging.send_buttons(
+            phone, choice.CHOICE_BODY, choice.CHOICE_BUTTONS, origination_phone_number_id or None
+        )
     except Exception:
         store.resolve_pending_choice(phone, assistant=False)
         raise
@@ -463,14 +425,15 @@ def ask_choice(message: dict, origination_phone_number_id: str) -> None:
         phone,
         store.OUTBOUND,
         "interactive",
-        interactive.stored_text(CHOICE_BODY, [button["title"] for button in CHOICE_BUTTONS]),
+        interactive.stored_text(choice.CHOICE_BODY, [button["title"] for button in choice.CHOICE_BUTTONS]),
         message_id=message_id,
+        options=choice.question_options(),
         sent_by="assistant",
         status="sent",
     )
     realtime.announce_message(realtime.MESSAGE_SENT, sent, store.touch_conversation(sent))
-    _announce_control(phone, store.get_conversation(phone))
-    _notice(phone, store.CHOICE_ASKED, CHOICE_ASKED_NOTICE)
+    choice.announce_control(phone, store.get_conversation(phone))
+    choice.notice(phone, store.CHOICE_ASKED, choice.CHOICE_ASKED_NOTICE)
 
 
 def settle_choice(
@@ -486,27 +449,10 @@ def settle_choice(
     """
     phone = message["phone"]
     if conversation.get("pending_choice") is True:
-        choice = choice_of(message)
-        pending = store.resolve_pending_choice(phone, assistant=choice == CHOOSE_ASSISTANT)
-        if pending is None:
-            return None
-        _announce_control(phone, store.get_conversation(phone))
-        if choice == CHOOSE_ASSISTANT:
-            _notice(phone, store.ASSISTANT_RESUMED, CHOICE_ASSISTANT_NOTICE)
-            return {"phone": phone, "message_id": "", "text": "", "name": "", **pending} if pending else None
-        if choice == CHOOSE_PERSON:
-            sent_id = messaging.send_text(phone, CHOICE_PERSON_ACK, origination_phone_number_id or None)
-            sent = store.save_message(
-                phone,
-                store.OUTBOUND,
-                "text",
-                CHOICE_PERSON_ACK,
-                message_id=sent_id,
-                sent_by="assistant",
-                status="sent",
-            )
-            realtime.announce_message(realtime.MESSAGE_SENT, sent, store.touch_conversation(sent))
-            _notice(phone, store.CHOICE_PERSON, CHOICE_PERSON_NOTICE)
+        chosen = choice_of(message)
+        pending = choice.resolve(phone, chosen, origination_phone_number_id)
+        if chosen == CHOOSE_ASSISTANT and pending:
+            return {"phone": phone, "message_id": "", "text": "", "name": "", **pending}
         return None
     if idle_too_long(previous, saved):
         ask_choice(message, origination_phone_number_id)

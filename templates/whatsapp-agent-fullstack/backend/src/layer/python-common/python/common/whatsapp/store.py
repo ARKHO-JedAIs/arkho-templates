@@ -44,6 +44,7 @@ CONVERSATION_TAKEN = "conversation_taken"
 CONVERSATION_RELEASED = "conversation_released"
 CHOICE_ASKED = "choice_asked"
 CHOICE_PERSON = "choice_person"
+BUTTON_PRESSED_WEB = "button_pressed_web"
 
 SEARCH_RESULTS_LIMIT = 50
 SEARCH_MIN_LENGTH = 2
@@ -210,6 +211,15 @@ def find_message_key(message_id: str) -> dict | None:
     if not items:
         return None
     return {"phone": items[0]["phone"], "date": items[0]["date"]}
+
+
+def get_message(phone: str, message_id: str) -> dict | None:
+    """The stored message with this WhatsApp id when it belongs to ``phone``, else None."""
+    key = find_message_key(message_id)
+    if key is None or key["phone"] != phone:
+        return None
+    table = _require(messages_table, "WHATSAPP_MESSAGES_TABLE_NAME")
+    return table.get_item(Key=key).get("Item")
 
 
 def update_status(message_id: str, status: str, error: str = "") -> dict | None:

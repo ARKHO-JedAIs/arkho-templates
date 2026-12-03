@@ -284,6 +284,26 @@ def recent_activity(messages: list[dict]) -> list[dict]:
     return result
 
 
+def build_job(message: dict, origination_phone_number_id: str = "") -> dict:
+    """The agent-worker job for a customer message ``{phone, message_id, text, name, audio?, image?, document?}``."""
+    phone = message["phone"]
+    session = resolve_session(phone, message["message_id"])
+    job = {
+        "phone": phone,
+        "message_id": message["message_id"],
+        "text": message["text"],
+        "user_name": message["name"],
+        "session_id": session["session_id"],
+        "memory": session["memory"],
+        "actor_id": actor_id(phone),
+        "origination_phone_number_id": origination_phone_number_id,
+    }
+    for field in ("audio", "image", "document"):
+        if message.get(field):
+            job[field] = message[field]
+    return job
+
+
 def enqueue(job: dict) -> None:
     """Queues one customer message for agent-worker.
 

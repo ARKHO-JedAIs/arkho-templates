@@ -269,6 +269,39 @@ describe('AgentFactory', () => {
       expect(actions.filter((action) => action.startsWith('sqs:') && action !== 'sqs:SendMessage' && !action.startsWith('sqs:GetQueue'))).toEqual([]);
     });
 
+    it('exposes POST /whatsapp/button-press behind the authorizer with the queue, the settings and the send permission', () => {
+      const template = agentcore();
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: `${PREFIX}-whatsapp-button-press`,
+        Environment: {
+          Variables: Match.objectLike({
+            AGENT_JOBS_QUEUE_URL: Match.anyValue(),
+            AGENT_PROMPT_PARAMETER_NAME: Match.anyValue(),
+            AGENT_SETTINGS_PARAMETER_NAME: Match.anyValue(),
+            WHATSAPP_CONVERSATIONS_TABLE_NAME: Match.anyValue(),
+            WHATSAPP_MESSAGES_TABLE_NAME: Match.anyValue(),
+          }),
+        },
+      });
+      template.hasResourceProperties('AWS::ApiGateway::Resource', { PathPart: 'button-press' });
+      const actions = actionsOf(statementsOf(template, 'WhatsAppFactorybuttonpress'));
+      expect(actions).toContain('sqs:SendMessage');
+      expect(actions).toContain('social-messaging:SendWhatsAppMessage');
+      expect(actions).toContain('ssm:GetParameter');
+      expect(actions).toContain('dynamodb:PutItem');
+      expect(actions).not.toContain('bedrock-agentcore:InvokeAgentRuntime');
+      expect(actions.filter((action) => action.startsWith('s3:'))).toEqual([]);
+      expect(actions.filter((action) => action.startsWith('sqs:') && action !== 'sqs:SendMessage' && !action.startsWith('sqs:GetQueue'))).toEqual([]);
+    });
+
+    it('does not deploy button-press without the agent', () => {
+      getTemplate().resourcePropertiesCountIs(
+        'AWS::Lambda::Function',
+        { FunctionName: `${PREFIX}-whatsapp-button-press` },
+        0
+      );
+    });
+
     it('does not deploy agent-message without the agent', () => {
       getTemplate().resourcePropertiesCountIs(
         'AWS::Lambda::Function',

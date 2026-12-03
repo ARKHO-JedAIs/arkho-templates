@@ -463,7 +463,7 @@ Realtime (AppSync `onEvent(id)`): `id=<phone>` carries `MESSAGE_RECEIVED`,
 failed, deleted, warning), `MESSAGE_UPDATED` (a reaction), `CONTROL_CHANGED`
 and `CONVERSATION_EVENT` (an internal notice: `direction: internal`,
 `type: event`, `payload: { kind: human_takeover | assistant_resumed |
-agent_handoff | agent_failed, by }`);
+agent_handoff | agent_failed | button_pressed_web, by }`);
 `id=inbox` carries `CONVERSATION_UPDATED` with `unreadCount`. The payload is
 the stored item, with a presigned `media.url` instead of the file's key. Every
 inbound WhatsApp message type and how it is stored is mapped in

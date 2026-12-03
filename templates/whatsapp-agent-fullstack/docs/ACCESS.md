@@ -67,7 +67,7 @@ Una página nueva **arranca solo para admin y developer**. Al abrir **Roles y pe
 
 | Acción | Qué permite |
 |---|---|
-| `whatsapp.reply` | Responder desde la bandeja, incluido escribirle al agente de una conversación tomada (`POST /whatsapp/agent-message`) |
+| `whatsapp.reply` | Responder desde la bandeja, incluido escribirle al agente de una conversación tomada (`POST /whatsapp/agent-message`) y pulsar en la web los botones de un mensaje enviado (`POST /whatsapp/button-press`) |
 | `whatsapp.agent_toggle` | Pausar o reanudar el agente en una conversación, y tomarla o soltarla mientras el agente sigue activo |
 | `templates.send` | Enviar plantillas |
 | `templates.manage` | Crear, editar y borrar plantillas |
@@ -84,6 +84,7 @@ Una página nueva **arranca solo para admin y developer**. Al abrir **Roles y pe
 ## Control de la conversación (agente, tomar y Persona)
 
 - **Tomar la conversación** (`PUT /whatsapp/control` con `mode: assistant, taken: true`, permiso `whatsapp.agent_toggle`): el agente IA sigue respondiendo y el equipo puede escribirle desde la web. Queda `takenBy` / `takenAt` en la conversación y un aviso interno. Soltarla (`taken: false`) o pasar a Persona (`mode: human`) la libera.
+- **Pulsar un botón en nombre del cliente** (`POST /whatsapp/button-press {phone, messageId, optionId}`, permiso `whatsapp.reply`): la opción debe ser una de las guardadas en un mensaje interactivo nuestro de esa conversación y la ventana de 24 h debe estar abierta. Tiene el mismo efecto que el toque del cliente en WhatsApp, sin enviar nada por el toque y sin guardar un mensaje falso del cliente; deja un aviso interno con quién pulsó. Se puede pulsar más de una vez. Solo existe con el agente desplegado.
 - **Escribirle al agente** (`POST /whatsapp/agent-message {phone, text}`, permiso `whatsapp.reply`): solo con la conversación tomada, en modo agente, con la ventana de 24 h abierta y el agente encendido. El texto llega al cliente como mensaje del equipo y el agente lo recibe como mensaje del equipo y responde al cliente; no cuenta para el límite por hora del cliente.
 - **Persona (modo `human`)**: el equipo habla con el cliente por WhatsApp. El tiempo máximo en Persona es un parámetro (`humanMode.timeoutMinutes` en la pantalla Agente IA o `HUMAN_MODE_TIMEOUT_MINUTES` al desplegar): `0` sin límite; de 5 a 10080 minutos, sin temporizador: cuando llega un mensaje y pasó más que ese tiempo desde el último mensaje de la conversación, se le pregunta al cliente con botones si sigue con el asistente virtual o con una persona (`pendingChoice` mientras espera). Si elige el asistente, el agente responde el mensaje que disparó la pregunta; si elige una persona o escribe texto libre, sigue Persona.
 

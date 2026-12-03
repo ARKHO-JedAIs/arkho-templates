@@ -26,7 +26,7 @@ import boto3
 from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
 
-from . import store
+from . import interactive, store
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +104,7 @@ def publish(channel: str, event_type: str, payload: dict | None = None, message:
 
 def announce_message(event_type: str, item: dict, conversation: dict | None = None) -> None:
     """A stored message on its contact's channel, and the new summary on the inbox."""
-    publish(item["phone"], event_type, payload=item, message=item.get("message"))
+    publish(item["phone"], event_type, payload=interactive.with_button_options(item), message=item.get("message"))
     if conversation:
         announce_conversation(conversation)
 

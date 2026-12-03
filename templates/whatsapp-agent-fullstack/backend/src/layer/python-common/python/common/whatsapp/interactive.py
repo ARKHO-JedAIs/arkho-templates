@@ -98,5 +98,26 @@ def stored_text(body: str, labels: list[str]) -> str:
     return " ".join([body, *(f"[{label}]" for label in labels)])
 
 
+def stored_options(offer: dict) -> list[dict]:
+    """The ``{id, title}`` of an offer's buttons or list rows, in order: what a later press is checked against."""
+    rows = offer["buttons"] if "buttons" in offer else offer.get("list", {}).get("rows", [])
+    return [{"id": row["id"], "title": row["title"]} for row in rows]
+
+
+def with_button_options(item: dict | None) -> dict | None:
+    """The message as the web gets it: the stored ``options`` exposed as ``buttonOptions`` (absent when none)."""
+    if not item or "options" not in item:
+        return item
+    view = {key: value for key, value in item.items() if key != "options"}
+    options = [
+        {"id": str(option["id"]), "title": str(option["title"])}
+        for option in item["options"] or []
+        if isinstance(option, dict) and option.get("id") and option.get("title")
+    ]
+    if options:
+        view["buttonOptions"] = options
+    return view
+
+
 def body_limit(kind: str) -> int:
     return MAX_BUTTON_BODY_CHARS if kind == "buttons" else MAX_LIST_BODY_CHARS

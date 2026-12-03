@@ -403,6 +403,28 @@ export class AgentFactory extends Construct {
     this.jobsQueue.grantSendMessages(agentMessage.function);
     this.promptParameter.grantRead(agentMessage.function, PROMPT_KEY, SETTINGS_KEY);
 
+    // POST /whatsapp/button-press: an operator presses a button or list row of a message we sent,
+    // with the effect of the customer's tap. It queues the agent turn like agent-message and, when
+    // the idle question is pending, it runs the same resolution as ws-handler, which acknowledges
+    // the person choice to the customer: hence the send permission. It exists only with the agent
+    // because the question and the turn both depend on the agent settings.
+    const buttonPress = whatsappFactory.addFunction(
+      {
+        name: 'button-press',
+        description: 'Applies a button pressed from the web as if the customer had tapped it',
+        routes: [{ path: '/whatsapp/button-press', method: 'POST' }],
+        tables: 'write',
+        sends: true,
+      },
+      {
+        AGENT_JOBS_QUEUE_URL: this.jobsQueue.queueUrl,
+        AGENT_PROMPT_PARAMETER_NAME: promptParameterName,
+        AGENT_SETTINGS_PARAMETER_NAME: settingsParameterName,
+      }
+    );
+    this.jobsQueue.grantSendMessages(buttonPress.function);
+    this.promptParameter.grantRead(buttonPress.function, PROMPT_KEY, SETTINGS_KEY);
+
     if (configApi) {
       new AgentConfigApi(this, 'ConfigApi', {
         params,

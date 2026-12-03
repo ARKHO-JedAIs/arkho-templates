@@ -295,7 +295,9 @@ def offer_choices(job: dict, body: str, offer: dict) -> bool:
         logger.error("Interactive options for %s could not be sent", phone[-4:])
         logger.error(format_exc())
         return False
-    _store_sent(phone, "interactive", interactive.stored_text(body, labels), message_id)
+    _store_sent(
+        phone, "interactive", interactive.stored_text(body, labels), message_id, options=interactive.stored_options(offer)
+    )
     return True
 
 
