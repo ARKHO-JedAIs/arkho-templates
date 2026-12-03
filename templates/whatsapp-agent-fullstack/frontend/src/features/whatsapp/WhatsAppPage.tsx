@@ -12,6 +12,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import useAuthStore from '@/lib/stores/useAuthStore';
 import { WhatsAppIcon } from '@/components/brand/WhatsAppIcon';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -27,6 +28,7 @@ import type { LiveState } from './realtime';
 import { isWindowOpen, totalUnread, windowHoursLeft } from './services/mappers';
 import {
   markConversationRead,
+  sendAgentMessage,
   sendMedia,
   sendMessage,
   sendTemplate,
@@ -172,11 +174,13 @@ export function WhatsAppPage() {
     setTemplateOpen(true);
   };
 
-  const changeControl = async (mode: ControlMode) => {
-    if (!conversation || conversation.mode === mode || changingControl) return;
+  /** Who answers; `taken` (assistant mode only) takes or releases it with the AI agent still on. */
+  const changeControl = async (mode: ControlMode, taken?: boolean) => {
+    if (!conversation || changingControl) return;
+    if (conversation.mode === mode && taken === undefined) return;
     setChangingControl(true);
     try {
-      const updated = await setControl(conversation.phone, mode);
+      const updated = await setControl(conversation.phone, mode, taken);
       if (updated) inbox.apply(updated);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo cambiar quién responde.');
@@ -185,8 +189,23 @@ export function WhatsAppPage() {
     }
   };
 
+  /** A team message while the conversation is taken: the customer sees it and the agent answers. */
+  const sendToAgent = async (text: string) => {
+    if (!selected) return;
+    try {
+      const message = await sendAgentMessage(selected, text);
+      if (message) thread.add(message);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo enviar el mensaje.');
+      throw err;
+    }
+  };
+
   const live = LIVE_LABEL[thread.live];
   const mode = conversation?.mode ?? 'assistant';
+  const takenBy = mode === 'assistant' ? (conversation?.takenBy ?? null) : null;
+  const me = useAuthStore(state => state.user);
+  const takenByMe = Boolean(takenBy) && (takenBy === me?.email || takenBy === me?.username);
   const segment =
     'flex h-9 items-center gap-1.5 rounded-[9px] px-3 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60';
 
@@ -375,15 +394,26 @@ export function WhatsAppPage() {
               </div>
             }
             footer={
-              <Composer
-                windowOpen={windowOpen}
-                mode={mode}
-                onSend={send}
-                onSendMedia={sendFile}
-                onTemplate={() => openTemplate(selected)}
-                onTakeOver={() => void changeControl('human')}
-                takingOver={changingControl}
-              />
+              <>
+                {conversation?.pendingChoice ? (
+                  <p role='status' className='bg-muted px-4 py-2 text-xs text-foreground-secondary'>
+                    Esperando que el cliente elija entre el asistente y una persona.
+                  </p>
+                ) : null}
+                <Composer
+                  windowOpen={windowOpen}
+                  mode={mode}
+                  onSend={send}
+                  onSendMedia={sendFile}
+                  onTemplate={() => openTemplate(selected)}
+                  onTakeOver={() => void changeControl('assistant', true)}
+                  takingOver={changingControl}
+                  takenBy={takenBy}
+                  takenByMe={takenByMe}
+                  onAgentSend={sendToAgent}
+                  onRelease={() => void changeControl('assistant', false)}
+                />
+              </>
             }
           />
         ) : (

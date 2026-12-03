@@ -149,3 +149,35 @@ describe('ChatThread message types', () => {
     expect(screen.getByText('PLANTILLA · recordatorio_cita')).toBeInTheDocument();
   });
 });
+
+describe('ChatThread inbox notices', () => {
+  const notice = (kind: string, by: string, text = '') =>
+    message(60, { type: 'event', direction: 'internal', message: text, payload: { kind, by } });
+
+  it('draws a taken conversation with the agent still answering', () => {
+    render(<ChatThread messages={[notice('conversation_taken', 'ana@example.com')]} />);
+    expect(
+      screen.getByText(/ana@example.com tomó la conversación; el Agente IA sigue respondiendo/)
+    ).toBeInTheDocument();
+  });
+
+  it('draws a released conversation', () => {
+    render(<ChatThread messages={[notice('conversation_released', 'ana@example.com')]} />);
+    expect(screen.getByText(/ana@example.com soltó la conversación/)).toBeInTheDocument();
+  });
+
+  it('shows the provided text of a customer choice and a generic one for unknown kinds', () => {
+    render(
+      <ChatThread
+        messages={[
+          notice('choice_asked', '', 'Se le preguntó al cliente'),
+          notice('choice_made', '', 'El cliente eligió una persona'),
+          notice('something_new', '', 'Aviso nuevo'),
+        ]}
+      />
+    );
+    expect(screen.getByText(/Se le preguntó al cliente/)).toBeInTheDocument();
+    expect(screen.getByText(/El cliente eligió una persona/)).toBeInTheDocument();
+    expect(screen.getByText(/Aviso nuevo/)).toBeInTheDocument();
+  });
+});

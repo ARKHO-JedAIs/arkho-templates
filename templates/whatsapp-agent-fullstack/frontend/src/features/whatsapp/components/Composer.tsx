@@ -8,6 +8,7 @@ import {
 } from 'react';
 import {
   Clock,
+  Hand,
   FileAudio,
   FileText,
   FileVideo,
@@ -50,9 +51,17 @@ interface ComposerProps {
     onProgress: (fraction: number) => void
   ) => Promise<void>;
   onTemplate: () => void;
-  /** Hands the conversation to a person (mode `human`). */
+  /** Takes the conversation while the AI agent stays active (mode `assistant`, taken). */
   onTakeOver: () => void;
   takingOver?: boolean;
+  /** Who holds the conversation in assistant mode; empty when nobody does. */
+  takenBy?: string | null;
+  /** The signed-in user is the one who holds it. */
+  takenByMe?: boolean;
+  /** Sends a message that the customer sees and the AI agent answers (assistant mode, taken). */
+  onAgentSend?: (text: string) => Promise<void>;
+  /** Releases the conversation: the AI agent answers on its own again. */
+  onRelease?: () => void;
 }
 
 export function Composer({
@@ -63,7 +72,13 @@ export function Composer({
   onTemplate,
   onTakeOver,
   takingOver,
+  takenBy,
+  takenByMe,
+  onAgentSend,
+  onRelease,
 }: ComposerProps) {
+  // Taken while the AI agent stays active: the text goes to the customer and the agent answers.
+  const agentTaken = mode === 'assistant' && Boolean(takenBy) && Boolean(onAgentSend);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [attachment, setAttachment] = useState<Attachment | null>(null);
@@ -123,8 +138,10 @@ export function Composer({
     if (!value) return;
     setSending(true);
     try {
-      await onSend(value);
+      await (agentTaken ? onAgentSend!(value) : onSend(value));
       setText('');
+    } catch {
+      // The page already told the user why; the text stays to retry.
     } finally {
       setSending(false);
     }
@@ -159,7 +176,7 @@ export function Composer({
     );
   }
 
-  if (mode === 'assistant') {
+  if (mode === 'assistant' && !agentTaken) {
     return (
       <div className='flex flex-wrap items-center justify-between gap-2.5 bg-agent-light px-4 py-3'>
         <div className='flex items-center gap-2.5'>
@@ -170,7 +187,7 @@ export function Composer({
             <strong className='font-semibold text-foreground'>
               El Agente IA está respondiendo.
             </strong>{' '}
-            Tómala para escribir tú.
+            Tómala para escribir tú sin pausar al agente.
           </p>
         </div>
         <Button className='rounded-lg font-bold' onClick={onTakeOver} disabled={takingOver}>
@@ -186,6 +203,42 @@ export function Composer({
 
   return (
     <form onSubmit={submit} className='flex flex-col gap-2 px-4 py-3'>
+      {agentTaken ? (
+        <div className='flex flex-wrap items-center justify-between gap-2 rounded-xl bg-agent-light px-3 py-2'>
+          <p className='flex items-center gap-2 text-[13px] text-foreground-secondary'>
+            <Hand className='h-4 w-4 shrink-0 text-agent-strong' aria-hidden />
+            <span>
+              <strong className='font-semibold text-foreground'>
+                {takenByMe ? 'Tomaste la conversación.' : `Tomada por ${takenBy}.`}
+              </strong>{' '}
+              Tu mensaje lo ve el cliente y el Agente IA le responde.
+            </span>
+          </p>
+          <div className='flex items-center gap-2'>
+            {takenByMe ? null : (
+              <Button
+                type='button'
+                size='sm'
+                className='rounded-lg font-semibold'
+                onClick={onTakeOver}
+                disabled={takingOver}
+              >
+                Tomar conversación
+              </Button>
+            )}
+            <Button
+              type='button'
+              size='sm'
+              variant='outline'
+              className='rounded-lg font-semibold'
+              onClick={onRelease}
+              disabled={takingOver}
+            >
+              Soltar
+            </Button>
+          </div>
+        </div>
+      ) : null}
       {attachment ? (
         <div className='flex items-center gap-3 rounded-xl border border-border bg-background-secondary p-2'>
           {attachment.preview ? (
@@ -247,7 +300,7 @@ export function Composer({
         >
           <FileText className='h-[18px] w-[18px]' aria-hidden />
         </Button>
-        {onSendMedia ? (
+        {onSendMedia && !agentTaken ? (
           <>
             <input
               ref={picker}
@@ -281,7 +334,9 @@ export function Composer({
               ? captionAllowed
                 ? 'Añade un comentario (opcional)'
                 : 'Los audios se envían sin comentario'
-              : 'Escribe un mensaje · Enter envía, Shift+Enter salta línea'
+              : agentTaken
+                ? 'Escribe un mensaje: el agente responderá al cliente'
+                : 'Escribe un mensaje · Enter envía, Shift+Enter salta línea'
           }
           rows={1}
           maxLength={attachment ? 1024 : 4096}

@@ -301,6 +301,13 @@ function eventText(message: ChatMessage): string {
   const event = message.event;
   if (event?.kind === 'human_takeover') return `${event.by || 'Una persona'} tomó la conversación`;
   if (event?.kind === 'assistant_resumed') return 'El Agente IA retomó la conversación';
+  if (event?.kind === 'conversation_taken')
+    return `${event.by || 'Una persona'} tomó la conversación; el Agente IA sigue respondiendo`;
+  if (event?.kind === 'conversation_released')
+    return `${event.by || 'Una persona'} soltó la conversación`;
+  if (event?.kind === 'choice_asked')
+    return message.text || 'Se le preguntó al cliente si prefiere el asistente o una persona';
+  if (event?.kind === 'choice_made') return message.text || 'El cliente eligió quién lo atiende';
   if (event?.kind === 'agent_handoff') return 'El Agente IA pasó la conversación a una persona';
   if (event?.kind === 'agent_failed')
     return 'El Agente IA no pudo responder: atiende tú esta conversación';
@@ -310,7 +317,13 @@ function eventText(message: ChatMessage): string {
 /** What is not a message from someone: centered, like WhatsApp's own notices. */
 function Notice({ message }: { message: ChatMessage }) {
   if (message.kind === 'event') {
-    const Icon = message.event?.kind === 'assistant_resumed' ? Sparkles : UserRound;
+    const kind = message.event?.kind;
+    const Icon =
+      kind === 'assistant_resumed' ||
+      kind === 'conversation_taken' ||
+      kind === 'conversation_released'
+        ? Sparkles
+        : UserRound;
     return (
       <p className='mx-auto my-1 flex max-w-[85%] items-center gap-1.5 rounded-lg bg-card px-3 py-1.5 text-center text-xs text-foreground-secondary shadow-sm'>
         <Icon className='h-3.5 w-3.5 shrink-0' aria-hidden />

@@ -3,6 +3,7 @@ import { Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { FieldError, describedBy, errorIdFor } from '@/components/ui/field-error';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
@@ -45,8 +46,12 @@ function whole(value: string): number {
   return value.trim() === '' ? Number.NaN : Number(value);
 }
 
+/** Where the minutes input starts when a limit is turned on. */
+const DEFAULT_HUMAN_TIMEOUT = 60;
+
 function sameSettings(a: AgentSettings, b: AgentSettings): boolean {
   return (
+    (a.humanMode?.timeoutMinutes ?? 0) === (b.humanMode?.timeoutMinutes ?? 0) &&
     a.memory.mode === b.memory.mode &&
     a.memory.minutes === b.memory.minutes &&
     a.rateLimit.enabled === b.rateLimit.enabled &&
@@ -64,6 +69,16 @@ export function SettingsPanel() {
   const [form, setForm] = useState<AgentSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // The person-mode limit is two controls (radio + minutes) over one saved number:
+  // kept apart so typing an invalid value does not flip the radio back to "no limit".
+  const [limited, setLimited] = useState(false);
+  const [humanMinutes, setHumanMinutes] = useState(DEFAULT_HUMAN_TIMEOUT);
+
+  const syncHuman = useCallback((settings: AgentSettings) => {
+    const timeout = settings.humanMode?.timeoutMinutes ?? 0;
+    setLimited(timeout > 0);
+    setHumanMinutes(timeout > 0 ? timeout : DEFAULT_HUMAN_TIMEOUT);
+  }, []);
 
   const load = useCallback(async () => {
     setError(null);
@@ -71,10 +86,11 @@ export function SettingsPanel() {
       const settings = await fetchAgentSettings();
       setSaved(settings);
       setForm(settings);
+      syncHuman(settings);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo cargar la configuración.');
     }
-  }, []);
+  }, [syncHuman]);
 
   useEffect(() => {
     void load();
@@ -105,9 +121,17 @@ export function SettingsPanel() {
     Number.isInteger(minutes) && minutes >= LIMITS.minMinutes && minutes <= LIMITS.maxMinutes;
   const perHourOk =
     Number.isInteger(perHour) && perHour >= LIMITS.minPerHour && perHour <= LIMITS.maxPerHour;
+  const humanOk =
+    Number.isInteger(humanMinutes) &&
+    humanMinutes >= LIMITS.minHumanTimeout &&
+    humanMinutes <= LIMITS.maxHumanTimeout;
+  const humanInvalid = limited && !humanOk;
+  const humanTimeout = limited && humanOk ? humanMinutes : 0;
   const valid =
-    (form.memory.mode !== 'window' || minutesOk) && (!form.rateLimit.enabled || perHourOk);
-  const dirty = !sameSettings(form, saved);
+    (form.memory.mode !== 'window' || minutesOk) &&
+    (!form.rateLimit.enabled || perHourOk) &&
+    !humanInvalid;
+  const dirty = !sameSettings({ ...form, humanMode: { timeoutMinutes: humanTimeout } }, saved);
   const longTerm = form.longTermMemory === 'facts' || form.longTermMemory === 'facts_summaries';
 
   const save = async () => {
@@ -119,9 +143,11 @@ export function SettingsPanel() {
           enabled: form.rateLimit.enabled,
           perHour: perHourOk ? perHour : saved.rateLimit.perHour,
         },
+        humanMode: { timeoutMinutes: humanTimeout },
       });
       setSaved(next);
       setForm(next);
+      syncHuman(next);
       toast.success('Configuración guardada. Se aplica en menos de un minuto.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo guardar');
@@ -247,6 +273,84 @@ export function SettingsPanel() {
             Sin límite: el agente responde cada mensaje.
           </p>
         )}
+      </section>
+
+      <section className='flex flex-col gap-3'>
+        <div>
+          <h2 className='text-base font-semibold text-foreground'>Cuando atiende una persona</h2>
+          <p className='text-xs text-muted-foreground'>
+            Cuánto tiempo puede quedar una conversación con una persona (modo Persona).
+          </p>
+        </div>
+        <div
+          role='radiogroup'
+          aria-label='Tiempo de una conversación con una persona'
+          className='flex flex-col gap-2'
+        >
+          {[
+            { id: 'none', label: 'Sin límite', on: !limited },
+            {
+              id: 'timeout',
+              label: 'Preguntar al cliente tras un tiempo sin actividad',
+              on: limited,
+            },
+          ].map(option => (
+            <div
+              key={option.id}
+              className='flex items-start gap-3 rounded-xl border border-border bg-card p-3 has-[:checked]:border-primary'
+            >
+              <input
+                id={`agent-human-${option.id}`}
+                type='radio'
+                name='agent-human-timeout'
+                value={option.id}
+                checked={option.on}
+                disabled={!canEdit}
+                onChange={() => setLimited(option.id === 'timeout')}
+                className='mt-1'
+              />
+              <Label htmlFor={`agent-human-${option.id}`} className='cursor-pointer'>
+                {option.label}
+              </Label>
+            </div>
+          ))}
+        </div>
+        <div className='flex flex-col gap-1.5'>
+          <Label htmlFor='agent-human-minutes'>
+            Minutos sin actividad para preguntar al cliente
+          </Label>
+          <div className='flex items-center gap-3'>
+            <Input
+              id='agent-human-minutes'
+              type='number'
+              min={LIMITS.minHumanTimeout}
+              max={LIMITS.maxHumanTimeout}
+              value={Number.isNaN(humanMinutes) ? '' : humanMinutes}
+              disabled={!canEdit || !limited}
+              aria-invalid={humanInvalid || undefined}
+              aria-describedby={describedBy(
+                'agent-human-hint',
+                humanInvalid && errorIdFor('agent-human-minutes')
+              )}
+              onChange={event => setHumanMinutes(whole(event.target.value))}
+              className='w-32'
+            />
+            {humanOk ? (
+              <span className='text-xs text-muted-foreground'>
+                = {describeMinutes(humanMinutes)}
+              </span>
+            ) : null}
+          </div>
+          <FieldError fieldId='agent-human-minutes'>
+            {humanInvalid
+              ? `Escribe un número entero entre ${LIMITS.minHumanTimeout} y ${LIMITS.maxHumanTimeout} minutos.`
+              : null}
+          </FieldError>
+          <p id='agent-human-hint' className='text-xs text-muted-foreground'>
+            Si el cliente escribe después de ese tiempo y la conversación quedó con una persona, se
+            le pregunta con botones si prefiere seguir con el asistente o con una persona.
+          </p>
+        </div>
       </section>
 
       <div className='flex items-center gap-3'>

@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { AlertTriangle, Loader2, Search } from 'lucide-react';
+import { AlertTriangle, Hand, Loader2, Search } from 'lucide-react';
 import { HelpTip } from '@/components/HelpTip';
 import { cn } from '@/lib/utils';
 import { useConversationSearch } from '../hooks/useConversationSearch';
@@ -42,11 +42,22 @@ function when(iso: string | null): string {
 const chip = 'rounded-full px-2 py-0.5 text-[11px] font-semibold leading-4';
 
 /** Who answers a conversation, as a small chip: violet for the AI agent, neutral for a person. */
-export function ModeChip({ mode }: { mode: Conversation['mode'] }) {
-  return mode === 'human' ? (
-    <span className={cn(chip, 'bg-muted text-foreground')}>Persona</span>
-  ) : (
-    <span className={cn(chip, 'bg-agent-light text-agent-strong')}>Agente IA</span>
+export function ModeChip({ mode, taken }: { mode: Conversation['mode']; taken?: boolean }) {
+  if (mode === 'human')
+    return <span className={cn(chip, 'bg-muted text-foreground')}>Persona</span>;
+  return (
+    <>
+      <span className={cn(chip, 'bg-agent-light text-agent-strong')}>Agente IA</span>
+      {taken ? (
+        <span
+          title='Una persona tomó la conversación; el Agente IA sigue respondiendo'
+          className={cn(chip, 'inline-flex items-center gap-1 bg-muted text-foreground')}
+        >
+          <Hand className='h-3 w-3' aria-hidden />
+          Tomada
+        </span>
+      ) : null}
+    </>
   );
 }
 
@@ -154,7 +165,7 @@ export function ConversationList({
                     <UnreadBadge count={conversation.unreadCount} />
                   </span>
                   <span className='mt-0.5 flex flex-wrap gap-1.5'>
-                    <ModeChip mode={conversation.mode} />
+                    <ModeChip mode={conversation.mode} taken={Boolean(conversation.takenBy)} />
                     {isWindowOpen(conversation, now) ? null : (
                       <HelpTip
                         content={CLOSED_WINDOW_HELP}

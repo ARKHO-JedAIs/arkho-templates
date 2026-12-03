@@ -35,6 +35,9 @@ export function toConversation(item: unknown): Conversation | null {
     lastInboundAt: orNull(raw.last_inbound_at),
     mode: raw.mode === 'human' ? 'human' : 'assistant',
     takenByName: orNull(raw.taken_by_name),
+    takenBy: orNull(raw.takenBy ?? raw.taken_by),
+    takenAt: orNull(raw.takenAt ?? raw.taken_at),
+    pendingChoice: (raw.pendingChoice ?? raw.pending_choice) === true,
     unreadCount: Math.max(0, Math.trunc(toNumber(raw.unreadCount ?? raw.unread_count) ?? 0)),
   };
 }

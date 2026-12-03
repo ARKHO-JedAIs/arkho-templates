@@ -14,6 +14,16 @@ export interface Conversation {
   lastInboundAt: string | null;
   mode: ControlMode;
   takenByName: string | null;
+  /**
+   * Who took the conversation while the AI agent stays active (mode `assistant`):
+   * a username or an email. Cleared when the conversation is released or switched to a person.
+   */
+  takenBy?: string | null;
+  /** ISO-8601: when it was taken. */
+  takenAt?: string | null;
+  /** The customer was asked (with buttons) whether to continue with the agent or a person. */
+  pendingChoice?: boolean;
+  /**
   /** Customer messages nobody has read yet; reset when someone opens the conversation. */
   unreadCount: number;
 }
@@ -47,7 +57,14 @@ export type MessageKind =
 
 /** What an internal notice (`kind: 'event'`) says happened. */
 export interface InboxEvent {
-  kind: 'human_takeover' | 'assistant_resumed' | (string & {});
+  kind:
+    | 'human_takeover'
+    | 'assistant_resumed'
+    | 'conversation_taken'
+    | 'conversation_released'
+    | 'choice_asked'
+    | 'choice_made'
+    | (string & {});
   /** Who did it: a username or an email. */
   by: string;
 }

@@ -25,6 +25,12 @@ const BY_CODE: Record<string, string> = {
   SELF_CHANGE: 'No puedes hacer ese cambio sobre tu propia cuenta.',
   ROLE_NOT_ALLOWED: 'No puedes asignar ese rol.',
   TEMPLATE_INVALID: 'La plantilla no cumple las reglas de WhatsApp. Revisa los puntos marcados.',
+  NOT_ASSISTANT:
+    'Esta conversación ya no está con el Agente IA. Recarga la página para ver quién responde.',
+  NOT_TAKEN: 'Primero toma la conversación para escribir mientras el Agente IA responde.',
+  WINDOW_CLOSED:
+    'Pasaron más de 24 h desde el último mensaje del cliente: solo puedes escribirle con una plantilla.',
+  AGENT_DISABLED: 'El Agente IA está desactivado, así que no puede responder al cliente.',
   SOCIAL_MESSAGING_ERROR: `No pudimos conectarnos con WhatsApp. ${TRY_AGAIN}`,
 };
 

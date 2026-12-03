@@ -308,12 +308,39 @@ export async function sendTemplate(input: SendTemplateInput): Promise<ChatMessag
   return toChatMessage(data);
 }
 
-export async function setControl(phone: string, mode: ControlMode): Promise<Conversation | null> {
-  if (usingDemoData) return mockWhatsApp.setControl(phone, mode);
+/**
+ * Who answers (`PUT /whatsapp/control`). With mode `assistant`, `taken` marks
+ * the conversation as taken by the signed-in user (true) or releases it (false)
+ * while the AI agent stays active; omitted, the taken state is left as is.
+ */
+export async function setControl(
+  phone: string,
+  mode: ControlMode,
+  taken?: boolean
+): Promise<Conversation | null> {
+  if (usingDemoData) return mockWhatsApp.setControl(phone, mode, taken);
   const data = await request<unknown>(
     '/whatsapp/control',
-    { method: 'PUT', body: JSON.stringify({ phone, mode }) },
+    {
+      method: 'PUT',
+      body: JSON.stringify({ phone, mode, ...(taken === undefined ? {} : { taken }) }),
+    },
     'No se pudo cambiar quién responde'
   );
   return toConversation(data);
+}
+
+/**
+ * A message from the team to a customer whose conversation is taken while the
+ * AI agent is active (`POST /whatsapp/agent-message`): the customer gets the
+ * text and the agent answers it. Returns the stored team message.
+ */
+export async function sendAgentMessage(phone: string, text: string): Promise<ChatMessage | null> {
+  if (usingDemoData) return mockWhatsApp.sendAgentMessage(phone, text);
+  const data = await request<unknown>(
+    '/whatsapp/agent-message',
+    { method: 'POST', body: JSON.stringify({ phone, text }) },
+    'No se pudo enviar el mensaje'
+  );
+  return toChatMessage(data);
 }

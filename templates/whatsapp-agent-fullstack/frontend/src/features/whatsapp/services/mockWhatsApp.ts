@@ -6,7 +6,9 @@ import type {
   SendTemplateInput,
   TemplateRequest,
 } from '../types';
+import useAuthStore from '@/lib/stores/useAuthStore';
 import { publishDemoEvent } from '../realtime';
+import { friendlyError } from '@/lib/apiErrors';
 import { checkAttachment } from './attachments';
 
 /**
@@ -280,6 +282,40 @@ const conversations = new Map<string, Conversation>([
     },
   ],
   [
+    '56955555555',
+    {
+      phone: '56955555555',
+      name: 'Rodrigo Vera',
+      lastMessage: 'Perfecto, quedo atento.',
+      lastMessageAt: minutesAgo(12),
+      lastDirection: 'outbound',
+      lastInboundAt: minutesAgo(14),
+      mode: 'assistant',
+      takenByName: null,
+      takenBy: 'soporte@example.com',
+      takenAt: minutesAgo(13),
+      pendingChoice: false,
+      unreadCount: 0,
+    },
+  ],
+  [
+    '56966666666',
+    {
+      phone: '56966666666',
+      name: 'Paula Núñez',
+      lastMessage: '¿Quieres seguir con el asistente o hablar con una persona?',
+      lastMessageAt: minutesAgo(9),
+      lastDirection: 'outbound',
+      lastInboundAt: minutesAgo(10),
+      mode: 'human',
+      takenByName: 'demo@example.com',
+      takenBy: null,
+      takenAt: null,
+      pendingChoice: true,
+      unreadCount: 0,
+    },
+  ],
+  [
     '56922222222',
     {
       phone: '56922222222',
@@ -297,6 +333,81 @@ const conversations = new Map<string, Conversation>([
 
 const messages = new Map<string, ChatMessage[]>([
   ['56944444444', everyType()],
+  [
+    '56955555555',
+    [
+      {
+        id: 'demo-r1',
+        direction: 'in',
+        kind: 'text',
+        text: 'Hola, necesito cotizar 20 unidades.',
+        timestamp: minutesAgo(16),
+      },
+      {
+        id: 'demo-r2',
+        direction: 'out',
+        kind: 'event',
+        text: 'soporte@example.com tomó la conversación; el Agente IA sigue respondiendo',
+        timestamp: minutesAgo(13),
+        event: { kind: 'conversation_taken', by: 'soporte@example.com' },
+      },
+      {
+        id: 'demo-r3',
+        direction: 'out',
+        kind: 'text',
+        text: 'Hola Rodrigo, te preparamos la cotización hoy.',
+        timestamp: minutesAgo(13),
+        sentBy: 'soporte@example.com',
+        status: 'read',
+      },
+      {
+        id: 'demo-r4',
+        direction: 'out',
+        kind: 'text',
+        text: 'Perfecto, quedo atento.',
+        timestamp: minutesAgo(12),
+        status: 'read',
+      },
+    ],
+  ],
+  [
+    '56966666666',
+    [
+      {
+        id: 'demo-p1',
+        direction: 'out',
+        kind: 'text',
+        text: 'Hola Paula, ¿pudiste revisar la propuesta?',
+        timestamp: minutesAgo(600),
+        sentBy: 'demo@example.com',
+        status: 'read',
+      },
+      {
+        id: 'demo-p2',
+        direction: 'in',
+        kind: 'text',
+        text: 'Hola, tengo una duda sobre los plazos.',
+        timestamp: minutesAgo(10),
+      },
+      {
+        id: 'demo-p3',
+        direction: 'out',
+        kind: 'event',
+        text: 'Se le preguntó al cliente si prefiere el asistente o una persona',
+        timestamp: minutesAgo(9),
+        event: { kind: 'choice_asked', by: '' },
+      },
+      {
+        id: 'demo-p4',
+        direction: 'out',
+        kind: 'interactive',
+        text: '¿Quieres seguir con el asistente o hablar con una persona?',
+        buttons: ['Asistente', 'Persona'],
+        timestamp: minutesAgo(9),
+        status: 'read',
+      },
+    ],
+  ],
   [
     '56911111111',
     [
@@ -521,6 +632,9 @@ function append(phone: string, message: ChatMessage) {
       message.direction === 'in' ? message.timestamp : (current?.lastInboundAt ?? null),
     mode: current?.mode ?? 'assistant',
     takenByName: current?.takenByName ?? null,
+    takenBy: current?.takenBy ?? null,
+    takenAt: current?.takenAt ?? null,
+    pendingChoice: current?.pendingChoice ?? false,
     unreadCount: (current?.unreadCount ?? 0) + (message.direction === 'in' ? 1 : 0),
   };
   conversations.set(phone, conversation);
@@ -539,6 +653,9 @@ function toPayload(conversation: Conversation) {
     last_inbound_at: conversation.lastInboundAt,
     mode: conversation.mode,
     taken_by_name: conversation.takenByName,
+    takenBy: conversation.takenBy ?? null,
+    takenAt: conversation.takenAt ?? null,
+    pendingChoice: conversation.pendingChoice ?? false,
     unreadCount: conversation.unreadCount,
   };
 }
@@ -556,11 +673,17 @@ function matches(conversation: Conversation, search: string): boolean {
 }
 
 /** A notice of the inbox itself, stored in the thread but not in the summary. */
-function notice(phone: string, kind: 'human_takeover' | 'assistant_resumed', by: string) {
-  const text =
-    kind === 'human_takeover'
-      ? `${by} tomó la conversación`
-      : 'El Agente IA retomó la conversación';
+function notice(
+  phone: string,
+  kind: 'human_takeover' | 'assistant_resumed' | 'conversation_taken' | 'conversation_released',
+  by: string
+) {
+  const text = {
+    human_takeover: `${by} tomó la conversación`,
+    assistant_resumed: 'El Agente IA retomó la conversación',
+    conversation_taken: `${by} tomó la conversación; el Agente IA sigue respondiendo`,
+    conversation_released: `${by} soltó la conversación`,
+  }[kind];
   const message: ChatMessage = {
     id: nextId(),
     direction: 'out',
@@ -666,6 +789,29 @@ function simulateReply(phone: string) {
     append(phone, reply);
     publishDemoEvent(phone, 'MESSAGE_RECEIVED', messagePayload(phone, reply));
   }, 2500);
+}
+
+/** The signed-in user the demo acts as: who takes a conversation. */
+const demoUser = () => {
+  const user = useAuthStore.getState().user;
+  return user?.email ?? user?.username ?? 'demo@example.com';
+};
+
+/** The AI agent answers a moment after the team's message, as an ordinary outbound message. */
+function simulateAgentReply(phone: string) {
+  window.setTimeout(() => {
+    const reply: ChatMessage = {
+      id: nextId(),
+      direction: 'out',
+      kind: 'text',
+      text: 'Gracias por escribirnos. Ya tomé nota y te ayudo con eso enseguida.',
+      timestamp: new Date().toISOString(),
+      status: 'sent',
+    };
+    append(phone, reply);
+    publishDemoEvent(phone, 'MESSAGE_SENT', messagePayload(phone, reply));
+    simulateStatuses(phone, reply);
+  }, 1500);
 }
 
 const delay = <T>(value: T) =>
@@ -834,18 +980,58 @@ export const mockWhatsApp = {
     return delay(message);
   },
 
-  setControl: (phone: string, mode: ControlMode) => {
+  /** A team message while the conversation is taken: the agent answers it a moment later. */
+  sendAgentMessage: (phone: string, text: string) => {
+    const current = conversations.get(phone);
+    if (!current || current.mode !== 'assistant') {
+      return Promise.reject(
+        new Error(friendlyError(409, { error: { code: 'NOT_ASSISTANT' } }, ''))
+      );
+    }
+    if (!current.takenBy) {
+      return Promise.reject(new Error(friendlyError(409, { error: { code: 'NOT_TAKEN' } }, '')));
+    }
+    const message: ChatMessage = {
+      id: nextId(),
+      direction: 'out',
+      kind: 'text',
+      text,
+      timestamp: new Date().toISOString(),
+      sentBy: demoUser(),
+      status: 'sent',
+    };
+    append(phone, message);
+    simulateStatuses(phone, message);
+    simulateAgentReply(phone);
+    return delay(message);
+  },
+
+  /**
+   * `taken` true marks it taken by the demo user with the agent still on, false
+   * releases it; switching to a person clears it, like the backend.
+   */
+  setControl: (phone: string, mode: ControlMode, taken?: boolean) => {
     const current = conversations.get(phone);
     if (!current) return delay(null);
+    const by = demoUser();
+    const nowTaken = mode === 'assistant' && taken === true;
+    const keep = mode === 'assistant' && taken === undefined;
     const conversation: Conversation = {
       ...current,
       mode,
-      takenByName: mode === 'human' ? 'demo@example.com' : null,
+      takenByName: mode === 'human' ? by : null,
+      takenBy: keep ? (current.takenBy ?? null) : nowTaken ? by : null,
+      takenAt: keep ? (current.takenAt ?? null) : nowTaken ? new Date().toISOString() : null,
+      pendingChoice: false,
     };
     conversations.set(phone, conversation);
     publishDemoEvent('inbox', 'CONVERSATION_UPDATED', toPayload(conversation));
     if (current.mode !== mode) {
-      notice(phone, mode === 'human' ? 'human_takeover' : 'assistant_resumed', 'demo@example.com');
+      notice(phone, mode === 'human' ? 'human_takeover' : 'assistant_resumed', by);
+    }
+    if (mode === 'assistant' && taken === true) notice(phone, 'conversation_taken', by);
+    if (mode === 'assistant' && taken === false && current.takenBy) {
+      notice(phone, 'conversation_released', by);
     }
     return delay(conversation);
   },
