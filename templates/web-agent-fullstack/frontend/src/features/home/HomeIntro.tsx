@@ -37,7 +37,7 @@ const SATELLITES = [
     label: 'Chat',
     position: 'top-1 left-1/2 -translate-x-1/2',
     labelSide: 'top',
-    tone: 'bg-agent-light text-agent-strong',
+    tone: 'bg-card text-secondary',
   },
   {
     icon: Database,
@@ -201,7 +201,7 @@ export function HomeIntro({ name, chatPath }: HomeIntroProps) {
             ))}
 
             <div className='absolute inset-0 flex items-center justify-center'>
-              <div className='flex h-16 w-16 items-center justify-center rounded-full bg-agent-strong text-agent-foreground shadow-lg ring-4 ring-card'>
+              <div className='flex h-16 w-16 items-center justify-center rounded-full border border-border bg-card text-secondary shadow-lg ring-4 ring-card'>
                 <Sparkles className='h-8 w-8' />
               </div>
             </div>

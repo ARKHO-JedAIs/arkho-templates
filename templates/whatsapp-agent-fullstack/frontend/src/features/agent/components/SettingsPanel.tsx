@@ -18,9 +18,9 @@ import {
 
 const MEMORY_OPTIONS: { id: MemoryMode; label: string; hint: string }[] = [
   {
-    id: 'window',
-    label: 'Mantener la conversación un tiempo',
-    hint: 'El agente recuerda lo hablado mientras el cliente siga escribiendo. Si pasa más tiempo sin mensajes, la siguiente conversación empieza limpia.',
+    id: 'off',
+    label: 'Sin memoria',
+    hint: 'El agente no lee ni guarda nada de las conversaciones.',
   },
   {
     id: 'each_message',
@@ -28,11 +28,13 @@ const MEMORY_OPTIONS: { id: MemoryMode; label: string; hint: string }[] = [
     hint: 'Cada mensaje se responde sin el historial anterior. Sirve para consultas sueltas, como un estado o un dato puntual.',
   },
   {
-    id: 'off',
-    label: 'Sin memoria',
-    hint: 'El agente no lee ni guarda nada de las conversaciones.',
+    id: 'window',
+    label: 'Mantener la conversación un tiempo',
+    hint: 'El agente recuerda lo hablado mientras el cliente siga escribiendo. Si pasa más tiempo sin mensajes, la siguiente conversación empieza limpia.',
   },
 ];
+
+const CARD_CLASS = 'grid content-start gap-4 rounded-xl border border-border bg-card p-5';
 
 function describeMinutes(minutes: number): string {
   if (minutes < 60) return `${minutes} min`;
@@ -98,7 +100,7 @@ export function SettingsPanel() {
 
   if (error) {
     return (
-      <div className='flex max-w-3xl flex-col items-start gap-3'>
+      <div className='flex flex-col items-start gap-3'>
         <p className='text-sm text-destructive'>{error}</p>
         <Button variant='outline' onClick={() => void load()}>
           Reintentar
@@ -108,7 +110,7 @@ export function SettingsPanel() {
   }
   if (!form || !saved) {
     return (
-      <div role='status' aria-label='Cargando configuración' className='grid max-w-3xl gap-4'>
+      <div role='status' aria-label='Cargando configuración' className='grid gap-4 lg:grid-cols-2'>
         <Skeleton className='h-32 w-full rounded-xl' />
         <Skeleton className='h-24 w-full rounded-xl' />
       </div>
@@ -157,212 +159,219 @@ export function SettingsPanel() {
   };
 
   return (
-    <div className='grid max-w-3xl gap-6'>
-      <section className='flex flex-col gap-3'>
-        <div>
-          <h2 className='text-base font-semibold text-foreground'>Memoria</h2>
-          <p className='text-xs text-muted-foreground'>
-            Cuánto de la conversación recuerda el agente al responder.
-          </p>
-        </div>
-        <div role='radiogroup' aria-label='Memoria del agente' className='flex flex-col gap-2'>
-          {MEMORY_OPTIONS.map(option => (
-            <div
-              key={option.id}
-              className='flex items-start gap-3 rounded-xl border border-border bg-card p-3 has-[:checked]:border-primary'
-            >
-              <input
-                id={`agent-memory-${option.id}`}
-                type='radio'
-                name='agent-memory-mode'
-                value={option.id}
-                checked={form.memory.mode === option.id}
-                disabled={!canEdit}
-                onChange={() => setForm({ ...form, memory: { ...form.memory, mode: option.id } })}
-                className='mt-1'
-              />
-              <div className='flex flex-col gap-0.5'>
-                <Label htmlFor={`agent-memory-${option.id}`} className='cursor-pointer'>
-                  {option.label}
-                </Label>
-                <p className='text-xs text-muted-foreground'>{option.hint}</p>
+    <div className='grid gap-5'>
+      <div className='grid items-start gap-5 lg:grid-cols-2'>
+        <section className={CARD_CLASS}>
+          <div>
+            <h2 className='text-base font-semibold text-foreground'>Memoria</h2>
+            <p className='text-xs text-muted-foreground'>
+              Cuánto de la conversación recuerda el agente al responder.
+            </p>
+          </div>
+          <div role='radiogroup' aria-label='Memoria del agente' className='flex flex-col gap-2'>
+            {MEMORY_OPTIONS.map(option => (
+              <div
+                key={option.id}
+                className='flex items-start gap-3 rounded-xl border border-border bg-card p-3 has-[:checked]:border-primary'
+              >
+                <input
+                  id={`agent-memory-${option.id}`}
+                  type='radio'
+                  name='agent-memory-mode'
+                  value={option.id}
+                  checked={form.memory.mode === option.id}
+                  disabled={!canEdit}
+                  onChange={() => setForm({ ...form, memory: { ...form.memory, mode: option.id } })}
+                  className='mt-1'
+                />
+                <div className='flex flex-col gap-0.5'>
+                  <Label htmlFor={`agent-memory-${option.id}`} className='cursor-pointer'>
+                    {option.label}
+                  </Label>
+                  <p className='text-xs text-muted-foreground'>{option.hint}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+          {form.memory.mode === 'window' ? (
+            <div className='flex flex-col gap-1.5'>
+              <Label htmlFor='agent-memory-minutes'>
+                Minutos sin mensajes para empezar de nuevo
+              </Label>
+              <div className='flex items-center gap-3'>
+                <Input
+                  id='agent-memory-minutes'
+                  type='number'
+                  min={LIMITS.minMinutes}
+                  max={LIMITS.maxMinutes}
+                  value={Number.isNaN(minutes) ? '' : minutes}
+                  disabled={!canEdit}
+                  onChange={event =>
+                    setForm({
+                      ...form,
+                      memory: { ...form.memory, minutes: whole(event.target.value) },
+                    })
+                  }
+                  className='w-32'
+                />
+                <span className='text-xs text-muted-foreground'>
+                  {minutesOk
+                    ? `= ${describeMinutes(minutes)}`
+                    : `Entre ${LIMITS.minMinutes} y ${LIMITS.maxMinutes} minutos`}
+                </span>
               </div>
             </div>
-          ))}
-        </div>
-        {form.memory.mode === 'window' ? (
-          <div className='flex flex-col gap-1.5'>
-            <Label htmlFor='agent-memory-minutes'>Minutos sin mensajes para empezar de nuevo</Label>
-            <div className='flex items-center gap-3'>
+          ) : null}
+          {longTerm ? (
+            <p className='text-xs text-muted-foreground'>
+              Además, el agente guarda datos del cliente entre conversaciones (se eligió al
+              desplegar). &quot;Sin memoria&quot; también lo desactiva; las otras opciones lo
+              mantienen.
+            </p>
+          ) : null}
+        </section>
+
+        <section className={CARD_CLASS}>
+          <div className='flex items-start justify-between gap-4'>
+            <div>
+              <h2 className='text-base font-semibold text-foreground'>Límite de respuestas</h2>
+              <p className='text-xs text-muted-foreground'>
+                Máximo de respuestas del agente por cliente en una hora. Pasado el máximo, el
+                cliente recibe un aviso y una persona puede revisar la conversación.
+              </p>
+            </div>
+            <Switch
+              checked={form.rateLimit.enabled}
+              disabled={!canEdit}
+              aria-label='Limitar las respuestas por hora'
+              onCheckedChange={enabled =>
+                setForm({ ...form, rateLimit: { ...form.rateLimit, enabled } })
+              }
+            />
+          </div>
+          {form.rateLimit.enabled ? (
+            <div className='flex flex-col gap-1.5'>
+              <Label htmlFor='agent-rate-limit'>Respuestas por cliente y hora</Label>
               <Input
-                id='agent-memory-minutes'
+                id='agent-rate-limit'
                 type='number'
-                min={LIMITS.minMinutes}
-                max={LIMITS.maxMinutes}
-                value={Number.isNaN(minutes) ? '' : minutes}
+                min={LIMITS.minPerHour}
+                max={LIMITS.maxPerHour}
+                value={Number.isNaN(perHour) ? '' : perHour}
                 disabled={!canEdit}
                 onChange={event =>
                   setForm({
                     ...form,
-                    memory: { ...form.memory, minutes: whole(event.target.value) },
+                    rateLimit: { ...form.rateLimit, perHour: whole(event.target.value) },
                   })
                 }
                 className='w-32'
               />
-              <span className='text-xs text-muted-foreground'>
-                {minutesOk
-                  ? `= ${describeMinutes(minutes)}`
-                  : `Entre ${LIMITS.minMinutes} y ${LIMITS.maxMinutes} minutos`}
-              </span>
+              {!perHourOk ? (
+                <p className='text-xs text-destructive'>
+                  Entre {LIMITS.minPerHour} y {LIMITS.maxPerHour}
+                </p>
+              ) : null}
             </div>
-          </div>
-        ) : null}
-        {longTerm ? (
-          <p className='text-xs text-muted-foreground'>
-            Además, el agente guarda datos del cliente entre conversaciones (se eligió al
-            desplegar). &quot;Sin memoria&quot; también lo desactiva; las otras opciones lo
-            mantienen.
-          </p>
-        ) : null}
-      </section>
-
-      <section className='flex flex-col gap-3'>
-        <div className='flex items-start justify-between gap-4 rounded-xl border border-border bg-card p-4'>
-          <div>
-            <h2 className='text-base font-semibold text-foreground'>Límite de respuestas</h2>
+          ) : (
             <p className='text-xs text-muted-foreground'>
-              Máximo de respuestas del agente por cliente en una hora. Pasado el máximo, el cliente
-              recibe un aviso y una persona puede revisar la conversación.
+              Sin límite: el agente responde cada mensaje.
             </p>
-          </div>
-          <Switch
-            checked={form.rateLimit.enabled}
-            disabled={!canEdit}
-            aria-label='Limitar las respuestas por hora'
-            onCheckedChange={enabled =>
-              setForm({ ...form, rateLimit: { ...form.rateLimit, enabled } })
-            }
-          />
-        </div>
-        {form.rateLimit.enabled ? (
-          <div className='flex flex-col gap-1.5'>
-            <Label htmlFor='agent-rate-limit'>Respuestas por cliente y hora</Label>
-            <Input
-              id='agent-rate-limit'
-              type='number'
-              min={LIMITS.minPerHour}
-              max={LIMITS.maxPerHour}
-              value={Number.isNaN(perHour) ? '' : perHour}
-              disabled={!canEdit}
-              onChange={event =>
-                setForm({
-                  ...form,
-                  rateLimit: { ...form.rateLimit, perHour: whole(event.target.value) },
-                })
-              }
-              className='w-32'
-            />
-            {!perHourOk ? (
-              <p className='text-xs text-destructive'>
-                Entre {LIMITS.minPerHour} y {LIMITS.maxPerHour}
-              </p>
-            ) : null}
-          </div>
-        ) : (
-          <p className='text-xs text-muted-foreground'>
-            Sin límite: el agente responde cada mensaje.
-          </p>
-        )}
-      </section>
+          )}
+        </section>
+      </div>
 
-      <section className='flex flex-col gap-3'>
+      <section className={CARD_CLASS}>
         <div>
-          <h2 className='text-base font-semibold text-foreground'>Cuando atiende una persona</h2>
+          <h2 className='text-base font-semibold text-foreground'>Configuración de inactividad</h2>
+          <p className='mt-1 text-sm font-medium text-foreground'>Cuando atiende una persona</p>
           <p className='text-xs text-muted-foreground'>
             En el chat de WhatsApp de esta web hay un botón <strong>Persona</strong>: al pulsarlo,
             el Agente IA deja de responder y eres tú quien le escribe al cliente. Aquí eliges qué
             pasa si esa conversación se queda quieta mucho rato y el cliente vuelve a escribir.
           </p>
         </div>
-        <div
-          role='radiogroup'
-          aria-label='Tiempo de una conversación con una persona'
-          className='flex flex-col gap-2'
-        >
-          {[
-            {
-              id: 'none',
-              label: 'Sin límite',
-              hint: 'Se queda con la persona hasta que tú vuelvas a pasarla al Agente IA con el botón «Agente IA» del chat.',
-              on: !limited,
-            },
-            {
-              id: 'timeout',
-              label: 'Preguntar al cliente tras un tiempo sin actividad',
-              hint: 'Si pasa el tiempo que eliges abajo sin mensajes y el cliente vuelve a escribir, WhatsApp le muestra dos botones: «Asistente virtual» y «Una persona». Si elige el asistente, le responde el Agente IA. Si elige una persona, sigues tú.',
-              on: limited,
-            },
-          ].map(option => (
-            <div
-              key={option.id}
-              className='flex items-start gap-3 rounded-xl border border-border bg-card p-3 has-[:checked]:border-primary'
-            >
-              <input
-                id={`agent-human-${option.id}`}
-                type='radio'
-                name='agent-human-timeout'
-                value={option.id}
-                checked={option.on}
-                disabled={!canEdit}
-                onChange={() => setLimited(option.id === 'timeout')}
-                className='mt-1'
-              />
-              <div className='flex flex-col gap-0.5'>
-                <Label htmlFor={`agent-human-${option.id}`} className='cursor-pointer'>
-                  {option.label}
-                </Label>
-                <p className='text-xs text-muted-foreground'>{option.hint}</p>
+        <div className='grid items-start gap-5 lg:grid-cols-2'>
+          <div
+            role='radiogroup'
+            aria-label='Tiempo de una conversación con una persona'
+            className='flex flex-col gap-2'
+          >
+            {[
+              {
+                id: 'none',
+                label: 'Sin límite',
+                hint: 'Se queda con la persona hasta que tú vuelvas a pasarla al Agente IA con el botón «Agente IA» del chat.',
+                on: !limited,
+              },
+              {
+                id: 'timeout',
+                label: 'Preguntar al cliente tras un tiempo sin actividad',
+                hint: 'Si pasa el tiempo que eliges abajo sin mensajes y el cliente vuelve a escribir, WhatsApp le muestra dos botones: «Asistente virtual» y «Una persona». Si elige el asistente, le responde el Agente IA. Si elige una persona, sigues tú.',
+                on: limited,
+              },
+            ].map(option => (
+              <div
+                key={option.id}
+                className='flex items-start gap-3 rounded-xl border border-border bg-card p-3 has-[:checked]:border-primary'
+              >
+                <input
+                  id={`agent-human-${option.id}`}
+                  type='radio'
+                  name='agent-human-timeout'
+                  value={option.id}
+                  checked={option.on}
+                  disabled={!canEdit}
+                  onChange={() => setLimited(option.id === 'timeout')}
+                  className='mt-1'
+                />
+                <div className='flex flex-col gap-0.5'>
+                  <Label htmlFor={`agent-human-${option.id}`} className='cursor-pointer'>
+                    {option.label}
+                  </Label>
+                  <p className='text-xs text-muted-foreground'>{option.hint}</p>
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
-        <div className='flex flex-col gap-1.5'>
-          <Label htmlFor='agent-human-minutes'>
-            Minutos de silencio antes de preguntarle al cliente
-          </Label>
-          <div className='flex items-center gap-3'>
-            <Input
-              id='agent-human-minutes'
-              type='number'
-              min={LIMITS.minHumanTimeout}
-              max={LIMITS.maxHumanTimeout}
-              value={Number.isNaN(humanMinutes) ? '' : humanMinutes}
-              disabled={!canEdit || !limited}
-              aria-invalid={humanInvalid || undefined}
-              aria-describedby={describedBy(
-                'agent-human-hint',
-                humanInvalid && errorIdFor('agent-human-minutes')
-              )}
-              onChange={event => setHumanMinutes(whole(event.target.value))}
-              className='w-32'
-            />
-            {humanOk ? (
-              <span className='text-xs text-muted-foreground'>
-                = {describeMinutes(humanMinutes)}
-              </span>
-            ) : null}
+            ))}
           </div>
-          <FieldError fieldId='agent-human-minutes'>
-            {humanInvalid
-              ? `Escribe un número entero entre ${LIMITS.minHumanTimeout} y ${LIMITS.maxHumanTimeout} minutos.`
-              : null}
-          </FieldError>
-          <p id='agent-human-hint' className='text-xs text-muted-foreground'>
-            Ejemplo: con 60, si nadie escribe en la conversación durante 1 hora y el cliente vuelve
-            a escribir, se le pregunta con botones si quiere seguir con el asistente o con una
-            persona. Solo se pregunta si la conversación se quedó con una persona. No hay ningún
-            reloj corriendo: se revisa cuando llega su mensaje.
-          </p>
+          <div className='flex flex-col gap-1.5'>
+            <Label htmlFor='agent-human-minutes'>
+              Minutos de silencio antes de preguntarle al cliente
+            </Label>
+            <div className='flex items-center gap-3'>
+              <Input
+                id='agent-human-minutes'
+                type='number'
+                min={LIMITS.minHumanTimeout}
+                max={LIMITS.maxHumanTimeout}
+                value={Number.isNaN(humanMinutes) ? '' : humanMinutes}
+                disabled={!canEdit || !limited}
+                aria-invalid={humanInvalid || undefined}
+                aria-describedby={describedBy(
+                  'agent-human-hint',
+                  humanInvalid && errorIdFor('agent-human-minutes')
+                )}
+                onChange={event => setHumanMinutes(whole(event.target.value))}
+                className='w-32'
+              />
+              {humanOk ? (
+                <span className='text-xs text-muted-foreground'>
+                  = {describeMinutes(humanMinutes)}
+                </span>
+              ) : null}
+            </div>
+            <FieldError fieldId='agent-human-minutes'>
+              {humanInvalid
+                ? `Escribe un número entero entre ${LIMITS.minHumanTimeout} y ${LIMITS.maxHumanTimeout} minutos.`
+                : null}
+            </FieldError>
+            <p id='agent-human-hint' className='text-xs text-muted-foreground'>
+              Ejemplo: con 60, si nadie escribe en la conversación durante 1 hora y el cliente
+              vuelve a escribir, se le pregunta con botones si quiere seguir con el asistente o con
+              una persona. Solo se pregunta si la conversación se quedó con una persona. No hay
+              ningún reloj corriendo: se revisa cuando llega su mensaje.
+            </p>
+          </div>
         </div>
       </section>
 

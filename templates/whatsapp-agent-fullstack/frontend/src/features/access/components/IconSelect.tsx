@@ -82,7 +82,7 @@ export function IconSelect({
           )}
         >
           <span className='flex items-center gap-2.5'>
-            <span className='flex h-7 w-7 items-center justify-center rounded-md bg-primary/10 text-primary'>
+            <span className='flex h-7 w-7 items-center justify-center rounded-md bg-muted text-foreground'>
               <Current className='h-4 w-4' aria-hidden />
             </span>
             {compact ? null : (MENU_ICONS[value]?.label ?? 'Carpeta')}

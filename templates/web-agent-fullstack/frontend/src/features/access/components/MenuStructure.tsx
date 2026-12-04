@@ -218,10 +218,8 @@ export function MenuStructure({ tree, customized, onSave, onReset }: MenuStructu
     <div className='flex flex-col gap-4'>
       <div className='flex flex-wrap items-start justify-between gap-3'>
         <p className='max-w-2xl text-sm text-muted-foreground'>
-          Así se ve el menú lateral para todos los roles; lo que cada uno ve sigue dependiendo de
-          sus permisos. Crea un menú principal y arrastra las páginas dentro de él, o suéltalas al
-          mismo nivel para dejarlas sueltas. El botón de ícono de cada página cambia el que se ve en
-          el menú.
+          Así se ve el menú lateral. Crea un menú y arrastra las páginas dentro, o suéltalas sueltas.
+          El botón de ícono cambia el de cada página.
         </p>
         <div className='flex flex-wrap items-center gap-2'>
           <Button variant='outline' onClick={() => setGroupDrawer({ open: true, group: null })}>
@@ -278,7 +276,7 @@ export function MenuStructure({ tree, customized, onSave, onReset }: MenuStructu
                       )}
                     >
                       {handle(node.name)}
-                      <span className='flex h-7 w-7 items-center justify-center rounded-md bg-primary/10 text-primary'>
+                      <span className='flex h-7 w-7 items-center justify-center rounded-md bg-muted text-foreground'>
                         <Icon className='h-4 w-4' aria-hidden />
                       </span>
                       <span className='flex-1 truncate text-sm font-semibold text-foreground'>

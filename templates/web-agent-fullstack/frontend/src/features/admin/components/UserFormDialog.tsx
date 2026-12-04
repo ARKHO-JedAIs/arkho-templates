@@ -9,7 +9,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Checkbox } from '@/components/ui/checkbox';
 import { FieldError, describedBy, errorIdFor } from '@/components/ui/field-error';
 import { useFocusFirstInvalid } from '@/lib/focusFirstInvalid';
 import { cn } from '@/lib/utils';
@@ -17,7 +16,7 @@ import type { ManagedUser, RoleOption, UserRole } from '../types/user.types';
 
 // The groups this app knows about, in a stable display order, each with what it
 // actually lets the person do - the dialog is where that gets decided, so it is
-// where the explanation belongs. More than one can be checked.
+// where the explanation belongs. A user holds exactly one.
 //
 // These values are Cognito group names. The list shown comes from the backend
 // (GET /admin/roles, `roleOptions`): only what the signed-in user may assign,
@@ -85,14 +84,8 @@ export function UserFormDialog({
     setRoles(isEditing ? (known ?? []) : DEFAULT_ROLES);
   }, [open, user, isEditing]);
 
-  // Rebuilt from ROLE_OPTIONS rather than appended to, so the order is stable
-  // no matter which box was ticked first.
-  const toggleRole = (role: UserRole, checked: boolean) => {
-    const next = new Set(roles);
-    if (checked) next.add(role);
-    else next.delete(role);
-    setRoles(options.map(option => option.value).filter(value => next.has(value)));
-  };
+  // One role per user: picking an option replaces whatever was selected.
+  const selectRole = (role: UserRole) => setRoles([role]);
 
   // Whether to send `roles` at all. Creating always does. Editing only when the
   // selection actually differs - and when the current profiles are unknown,
@@ -169,10 +162,9 @@ export function UserFormDialog({
           </div>
 
           <div className='flex flex-col gap-2'>
-            <Label>Perfiles</Label>
+            <Label>Perfil</Label>
             <p className='text-xs text-muted-foreground -mt-1'>
-              Puedes asignar más de uno. Cada perfil corresponde a un grupo de Cognito y determina a
-              qué puede acceder el usuario.
+              Elige uno. Determina a qué puede acceder el usuario.
             </p>
             {options.map(option => (
               <label
@@ -183,12 +175,14 @@ export function UserFormDialog({
                   showRolesError ? 'border-destructive' : 'border-border'
                 )}
               >
-                <Checkbox
+                <input
+                  type='radio'
                   id={`role-${option.value}`}
-                  checked={roles.includes(option.value)}
+                  name='user-role'
+                  checked={roles[0] === option.value}
                   disabled={disableRoleChange}
-                  onCheckedChange={checked => toggleRole(option.value, checked === true)}
-                  className='mt-0.5'
+                  onChange={() => selectRole(option.value)}
+                  className='mt-1 h-4 w-4 accent-primary'
                   aria-invalid={showRolesError}
                   aria-describedby={describedBy(showRolesError && errorIdFor('user-roles'))}
                 />
@@ -200,23 +194,23 @@ export function UserFormDialog({
             ))}
             {disableRoleChange && (
               <p className='text-xs text-muted-foreground'>
-                No puedes cambiar tus propios perfiles.
+                No puedes cambiar tu propio perfil.
               </p>
             )}
             {!disableRoleChange && isEditing && initialRoles === null && (
               <p className='text-xs text-warning'>
-                No se pudieron leer los perfiles actuales de esta cuenta. Se dejan como están, salvo
-                que marques alguno.
+                No se pudo leer el perfil actual de esta cuenta. Se deja como está, salvo que elijas
+                uno.
               </p>
             )}
             {showRolesError && (
               <FieldError fieldId='user-roles'>
-                Asigna al menos un perfil; sin uno la cuenta no puede acceder a nada.
+                Elige un perfil; sin uno la cuenta no puede acceder a nada.
               </FieldError>
             )}
             {!disableRoleChange && rolesIncomplete && !attempted && (
               <p className='text-xs text-warning'>
-                Asigna al menos un perfil; sin uno la cuenta no puede acceder a nada.
+                Elige un perfil; sin uno la cuenta no puede acceder a nada.
               </p>
             )}
           </div>

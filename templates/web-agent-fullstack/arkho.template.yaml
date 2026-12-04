@@ -10,7 +10,7 @@ description: >
   Bedrock, Transcribe, Polly, per-user realtime with AppSync) and a React
   frontend, with roles and permissions and a prompt manager on Bedrock Prompt
   Management. Generate both, or only one.
-version: 0.1.0-rc.2
+version: 0.1.0-rc.3
 category: other
 tags: [chat, ai-agent, aws, cdk, serverless, react, appsync, cognito, bedrock, prompt-management, agentcore, rbac]
 

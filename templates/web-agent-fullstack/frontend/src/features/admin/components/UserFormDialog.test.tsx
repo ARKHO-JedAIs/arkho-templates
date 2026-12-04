@@ -24,17 +24,14 @@ describe('UserFormDialog validation', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('marks the roles when none is ticked', async () => {
-    const onSubmit = setup();
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@b.cl' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: /Miembro/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Crear usuario' }));
-    await waitFor(() =>
-      expect(screen.getByRole('checkbox', { name: /Miembro/ }).getAttribute('aria-invalid')).toBe(
-        'true'
-      )
-    );
-    expect(onSubmit).not.toHaveBeenCalled();
+  it('lets a user hold exactly one role', () => {
+    setup();
+    const member = screen.getByRole('radio', { name: /Miembro/ }) as HTMLInputElement;
+    const admin = screen.getByRole('radio', { name: /Administrador/ }) as HTMLInputElement;
+    expect(member.checked).toBe(true);
+    fireEvent.click(admin);
+    expect(admin.checked).toBe(true);
+    expect(member.checked).toBe(false);
   });
 
   it('saves a valid form', async () => {

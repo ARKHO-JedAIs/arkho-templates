@@ -321,7 +321,7 @@ export default function VoicePage() {
                 ? `Último cambio: ${new Date(state.settings.updatedAt).toLocaleString()}${
                     state.settings.updatedBy ? ` por ${state.settings.updatedBy}` : ''
                   }`
-                : 'Usando la configuración por defecto.'}
+                : null}
             </p>
             <Button
               type='button'
