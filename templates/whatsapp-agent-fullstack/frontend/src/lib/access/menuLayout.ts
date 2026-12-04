@@ -9,6 +9,8 @@ export type LayoutNode =
 
 export interface MenuLayout {
   nodes: LayoutNode[];
+  /** The icon chosen for a page, by page id; a page not listed keeps the one its `section.tsx` has. */
+  pageIcons?: Record<string, string>;
 }
 
 /** A dragged or targeted row: `page:<menu id>` or `group:<group id>`. */
@@ -167,6 +169,17 @@ export function shift(layout: MenuLayout, key: LayoutKey, delta: -1 | 1): MenuLa
   const target = at.index + delta;
   if (target < 0 || target >= list.length) return layout;
   [list[at.index], list[target]] = [list[target], list[at.index]];
+  return next;
+}
+
+/** Sets the icon of a page, or goes back to the one the code gives it with `null`. */
+export function setPageIcon(layout: MenuLayout, pageId: string, icon: string | null): MenuLayout {
+  const next = clone(layout);
+  const icons = { ...next.pageIcons };
+  if (icon) icons[pageId] = icon;
+  else delete icons[pageId];
+  if (Object.keys(icons).length > 0) next.pageIcons = icons;
+  else delete next.pageIcons;
   return next;
 }
 

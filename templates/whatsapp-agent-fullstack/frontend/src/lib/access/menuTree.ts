@@ -1,4 +1,5 @@
-import type { AppSection } from '@/app/sections';
+import type { AppSection, SectionIcon } from '@/app/sections';
+import { menuIcon } from './menuIcons';
 import { plain, sameName, type LayoutNode, type MenuLayout } from './menuLayout';
 
 /** Menus the code names that come with an icon of their own (the sidebar's Configuración gear). */
@@ -7,6 +8,10 @@ const CODE_GROUP_ICONS: Record<string, string> = { configuracion: 'settings' };
 export interface PageEntry {
   id: string;
   label: string;
+  /** The icon an administrator chose, by name; null while the page keeps its own. */
+  icon?: string | null;
+  /** The icon `section.tsx` gives the page, shown while none is chosen. */
+  defaultIcon?: SectionIcon;
 }
 
 /** What the sidebar and the permission table list: a loose page, or a menu with its pages. */
@@ -30,7 +35,12 @@ export function resolveMenu(
   const pages = new Map<string, PageEntry>();
   for (const section of sections) {
     if (section.menu && !pages.has(section.menu)) {
-      pages.set(section.menu, { id: section.menu, label: section.label });
+      pages.set(section.menu, {
+        id: section.menu,
+        label: section.label,
+        icon: layout?.pageIcons?.[section.menu] ?? null,
+        defaultIcon: section.icon,
+      });
     }
   }
 
@@ -93,6 +103,12 @@ export function resolveMenu(
 
 /** The tree as a layout that can be edited and saved. */
 export function treeToLayout(tree: MenuNode[]): MenuLayout {
+  const pageIcons: Record<string, string> = {};
+  for (const node of tree) {
+    for (const page of node.kind === 'page' ? [node.page] : node.pages) {
+      if (page.icon) pageIcons[page.id] = page.icon;
+    }
+  }
   return {
     nodes: tree.map((node): LayoutNode =>
       node.kind === 'page'
@@ -105,6 +121,7 @@ export function treeToLayout(tree: MenuNode[]): MenuLayout {
             children: node.pages.map(page => page.id),
           }
     ),
+    ...(Object.keys(pageIcons).length > 0 ? { pageIcons } : {}),
   };
 }
 
@@ -135,7 +152,9 @@ export function layoutSections(
 
   const arranged = sections.map(section => {
     const at = section.menu ? position.get(section.menu) : undefined;
-    return at ? { ...section, group: at.group, order: at.order } : section;
+    if (!at) return section;
+    const icon = menuIcon(layout.pageIcons?.[section.menu!]);
+    return { ...section, group: at.group, order: at.order, ...(icon ? { icon } : {}) };
   });
   return {
     sections: arranged.sort(

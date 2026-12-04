@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AppSection } from '@/app/sections';
 import type { MenuLayout } from './menuLayout';
+import { Star } from 'lucide-react';
 import { layoutSections, resolveMenu, treeToLayout, type MenuNode } from './menuTree';
 
 const section = (label: string, menu: string | undefined, group?: string, order?: number) =>
@@ -136,5 +137,25 @@ describe('layoutSections', () => {
       ['Dashboard', null],
     ]);
     expect(groupIcons).toEqual({ Operación: 'truck' });
+  });
+
+  it('shows the icon chosen for a page and keeps the code icon for the rest', () => {
+    const own = () => null;
+    const withIcons = [
+      { ...section('Dashboard', 'dashboard', undefined, 10), icon: own },
+      { ...section('Biblioteca', 'library', undefined, 20), icon: own },
+    ] as AppSection[];
+    const layout: MenuLayout = {
+      nodes: [
+        { type: 'page', id: 'dashboard' },
+        { type: 'page', id: 'library' },
+      ],
+      pageIcons: { library: 'star' },
+    };
+    const { sections: arranged } = layoutSections(withIcons, layout);
+    expect(arranged.find(s => s.menu === 'dashboard')?.icon).toBe(own);
+    expect(arranged.find(s => s.menu === 'library')?.icon).toBe(Star);
+    // And the layout the screen edits carries the choice back.
+    expect(treeToLayout(resolveMenu(withIcons, [], layout)).pageIcons).toEqual({ library: 'star' });
   });
 });

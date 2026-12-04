@@ -299,6 +299,29 @@ class RolesAdminTest(unittest.TestCase):
         _, listing, _ = call(self.module, "GET", "/admin/access")
         self.assertEqual(listing["layout"], {"nodes": data["nodes"]})
 
+    def test_saves_the_icons_chosen_for_pages(self):
+        status, data, _ = call(
+            self.module,
+            "PUT",
+            "/admin/access/menu",
+            body={"nodes": [{"type": "page", "id": "dashboard"}], "pageIcons": {"dashboard": "home"}},
+            groups="admin",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(data["pageIcons"], {"dashboard": "home"})
+        self.assertEqual(access.menu_layout()["pageIcons"], {"dashboard": "home"})
+
+    def test_rejects_invalid_page_icons(self):
+        for icons in ({"Bad Id": "home"}, {"dashboard": "NOT valid"}, {"dashboard": 3}, ["home"]):
+            status, _, _ = call(
+                self.module,
+                "PUT",
+                "/admin/access/menu",
+                body={"nodes": [{"type": "page", "id": "dashboard"}], "pageIcons": icons},
+                groups="admin",
+            )
+            self.assertEqual(status, 422, icons)
+
     def test_the_layout_is_null_until_one_is_saved(self):
         _, listing, _ = call(self.module, "GET", "/admin/access")
         self.assertIsNone(listing["layout"])

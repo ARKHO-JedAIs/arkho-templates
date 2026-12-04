@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Search } from 'lucide-react';
+import { Check, ChevronDown, RotateCcw, Search } from 'lucide-react';
+import type { SectionIcon } from '@/app/sections';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -18,6 +19,13 @@ interface IconSelectProps {
   onChange: (name: string) => void;
   invalid?: boolean;
   'aria-describedby'?: string;
+  /** A small button that shows only the icon, for a row of a list. */
+  compact?: boolean;
+  /** What shows while no icon is chosen (`value` empty), as in a page that keeps its own. */
+  fallback?: SectionIcon;
+  /** Offers to go back to the original icon; only meaningful while one is chosen. */
+  onClear?: () => void;
+  'aria-label'?: string;
 }
 
 /** A select whose options are the icons themselves, with a search box over their names. */
@@ -27,11 +35,15 @@ export function IconSelect({
   onChange,
   invalid,
   'aria-describedby': describedBy,
+  compact,
+  fallback,
+  onClear,
+  'aria-label': ariaLabel,
 }: IconSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
-  const Current = menuIcon(value) ?? menuIcon(DEFAULT_MENU_ICON)!;
+  const Current: SectionIcon = menuIcon(value) ?? fallback ?? menuIcon(DEFAULT_MENU_ICON)!;
 
   // Radix focuses the menu itself on open: move the cursor to the search box afterwards.
   useEffect(() => {
@@ -62,13 +74,18 @@ export function IconSelect({
           variant='outline'
           aria-invalid={invalid || undefined}
           aria-describedby={describedBy}
-          className={cn('h-11 w-full justify-between px-3 font-normal', INVALID_CLASSES)}
+          aria-label={ariaLabel}
+          title={compact ? 'Cambiar ícono' : undefined}
+          className={cn(
+            compact ? 'h-8 gap-1 px-2 font-normal' : 'h-11 w-full justify-between px-3 font-normal',
+            INVALID_CLASSES
+          )}
         >
           <span className='flex items-center gap-2.5'>
             <span className='flex h-7 w-7 items-center justify-center rounded-md bg-primary/10 text-primary'>
               <Current className='h-4 w-4' aria-hidden />
             </span>
-            {MENU_ICONS[value]?.label ?? 'Carpeta'}
+            {compact ? null : (MENU_ICONS[value]?.label ?? 'Carpeta')}
           </span>
           <ChevronDown
             className={cn('h-4 w-4 opacity-60 transition-transform', open && 'rotate-180')}
@@ -78,7 +95,7 @@ export function IconSelect({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align='start'
-        className='w-[var(--radix-dropdown-menu-trigger-width)] p-0'
+        className={cn('p-0', compact ? 'w-64' : 'w-[var(--radix-dropdown-menu-trigger-width)]')}
       >
         <div className='relative border-b border-border p-2'>
           <Search
@@ -98,6 +115,14 @@ export function IconSelect({
             className='h-9 w-full rounded-md border border-input bg-background pl-8 pr-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring'
           />
         </div>
+        {onClear && value ? (
+          <div className='border-b border-border p-1'>
+            <DropdownMenuItem onSelect={onClear} className='gap-2.5 py-1.5'>
+              <RotateCcw className='h-4 w-4 text-muted-foreground' aria-hidden />
+              Usar el ícono original
+            </DropdownMenuItem>
+          </div>
+        ) : null}
         <div className='max-h-60 overflow-y-auto p-1'>
           {options.length === 0 ? (
             <p className='px-3 py-6 text-center text-sm text-muted-foreground'>

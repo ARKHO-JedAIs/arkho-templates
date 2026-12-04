@@ -344,6 +344,19 @@ def sync_pages(event: dict, body: dict) -> list[str]:
     return added
 
 
+def page_icons_of(body: dict) -> dict[str, str]:
+    """The icon an administrator chose for a page: {page id: icon name}; empty when none."""
+    icons = body.get("pageIcons", {})
+    if not isinstance(icons, dict) or len(icons) > MAX_NODES:
+        raise ApiError(422, "VALIDATION_ERROR", f"pageIcons must be an object of at most {MAX_NODES} entries")
+    for page, icon in icons.items():
+        if not isinstance(page, str) or not access.PAGE_ID_PATTERN.match(page):
+            raise ApiError(422, "VALIDATION_ERROR", "A page id must be lowercase letters, digits and underscores")
+        if not isinstance(icon, str) or not ICON_PATTERN.match(icon):
+            raise ApiError(422, "VALIDATION_ERROR", "A page icon is a lowercase name such as folder")
+    return dict(icons)
+
+
 def layout_of(body: dict) -> list[dict]:
     """The sidebar nodes, validated: pages and groups of pages, each page at most once."""
     nodes = body.get("nodes")
@@ -394,17 +407,20 @@ def layout_of(body: dict) -> list[dict]:
 
 def save_layout(event: dict, body: dict) -> dict:
     nodes = layout_of(body)
-    table().put_item(
-        Item={
-            "PK": "MENU",
-            "SK": "LAYOUT",
-            "nodes": nodes,
-            "updatedAt": datetime.now(timezone.utc).isoformat(),
-            "updatedBy": caller(event)["username"] or "web",
-        }
-    )
+    page_icons = page_icons_of(body)
+    item = {
+        "PK": "MENU",
+        "SK": "LAYOUT",
+        "nodes": nodes,
+        "updatedAt": datetime.now(timezone.utc).isoformat(),
+        "updatedBy": caller(event)["username"] or "web",
+    }
+    # Stored only when there is something: a layout without icons keeps its old shape.
+    if page_icons:
+        item["pageIcons"] = page_icons
+    table().put_item(Item=item)
     access.clear_cache()
-    return {"nodes": nodes}
+    return {"nodes": nodes, "pageIcons": page_icons} if page_icons else {"nodes": nodes}
 
 
 def route(event: dict):

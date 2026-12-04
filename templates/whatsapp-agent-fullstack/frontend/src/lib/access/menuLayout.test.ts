@@ -7,6 +7,7 @@ import {
   movePageTo,
   pageKey,
   removeGroup,
+  setPageIcon,
   shift,
   updateGroup,
   type MenuLayout,
@@ -122,5 +123,13 @@ describe('the buttons of each row', () => {
 
     // Its pages stay, where the menu was.
     expect(show(removeGroup(layout(), 'g1'))).toBe('a b c d g2[]');
+  });
+
+  it('sets and clears the icon of a page without touching the arrangement', () => {
+    const chosen = setPageIcon(layout(), 'b', 'star');
+    expect(chosen.pageIcons).toEqual({ b: 'star' });
+    expect(show(chosen)).toBe(show(layout()));
+    expect(setPageIcon(chosen, 'b', null).pageIcons).toBeUndefined();
+    expect(layout().pageIcons).toBeUndefined();
   });
 });

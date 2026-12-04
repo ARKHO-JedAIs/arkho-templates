@@ -254,7 +254,7 @@ def allowed(event: dict, permission: str) -> bool:
 
 
 def menu_layout() -> dict | None:
-    """The saved sidebar structure {nodes: [...]}, cached 60 s; None when none is saved or the table is unreadable."""
+    """The saved sidebar structure {nodes: [...], pageIcons: {...}}, cached 60 s; None when none is saved or the table is unreadable."""
     if _layout_cache and time.monotonic() - _layout_cache[0][0] < CACHE_SECONDS:
         return _layout_cache[0][1]
     layout = None
@@ -264,6 +264,8 @@ def menu_layout() -> dict | None:
             item = table.get_item(Key={"PK": "MENU", "SK": "LAYOUT"}).get("Item")
             if item and isinstance(item.get("nodes"), list):
                 layout = {"nodes": item["nodes"]}
+                if item.get("pageIcons"):
+                    layout["pageIcons"] = item["pageIcons"]
         except Exception:  # noqa: BLE001 - an unreadable table means no saved layout
             layout = None
     _layout_cache[:] = [(time.monotonic(), layout)]
