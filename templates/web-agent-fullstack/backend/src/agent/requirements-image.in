@@ -1,0 +1,7 @@
+# Everything the agent image installs: the code's own dependencies plus the
+# two runtime launchers, which the code never imports (ADOT wraps the
+# AgentCore server; awslambdaric runs the Lambda variant).
+# requirements.lock is generated from this file - see README.md.
+-r requirements.txt
+aws-opentelemetry-distro==0.19.0
+awslambdaric==4.2.3

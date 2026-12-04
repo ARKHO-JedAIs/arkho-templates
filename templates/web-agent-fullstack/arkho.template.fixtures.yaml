@@ -1,0 +1,36 @@
+# Deterministic answers for `arkho-cli template validate --full`.
+# Author-facing tooling only - never copied into a generated project.
+#
+# The WIDEST shape: backend and frontend, the AgentCore agent
+# with every memory strategy, Cognito auth and a developer email. Narrower answers only remove files, so they cannot introduce a token
+# this run would miss.
+schemaVersion: 1
+
+answers:
+  project_name: sample-chat
+  components: fullstack
+
+  aws_region: us-east-1
+
+  media_retention_days: "90"
+
+  agent_runtime: agentcore
+  agent_model: us.anthropic.claude-sonnet-4-6
+  agent_business_description: Tienda de muebles en Santiago; despachos a todo Chile y retiro en tienda.
+  agent_memory: facts_summaries
+  agent_rate_limit_per_hour: "30"
+  voice: polly
+
+  package_manager: npm
+  brand_color: "#E30613"
+  brand_secondary_color: "#1E293B"
+  login_layout: orbit
+  auth_provider: cognito
+  login_otp: true
+  ses_from_email: no-reply@example.com
+  cognito_user_pool_id: us-east-1_abc123
+  cognito_user_pool_client_id: 1h57kf5cpq17m0eml12eu1s0j3
+  sso_providers: [microsoft, google]
+  api_base_url: https://api.example.com/dev/
+  appsync_url: https://example.appsync-api.us-east-1.amazonaws.com/graphql
+  developer_emails: ana@example.com,luis@example.com

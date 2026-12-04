@@ -1,0 +1,470 @@
+# yaml-language-server: $schema=https://unpkg.com/@jedais/arkho-cli/schema/arkho.template.schema.json
+
+schemaVersion: 1
+name: web-agent-fullstack
+title: Web Agent Fullstack
+description: >
+  A web chat with an AI agent on AWS: signed-in users (Cognito) talk to the
+  agent from the browser with text, images, files and voice notes, and can get
+  voice answers. Serverless CDK backend (DynamoDB, SQS, AgentCore or Lambda,
+  Bedrock, Transcribe, Polly, per-user realtime with AppSync) and a React
+  frontend, with roles and permissions and a prompt manager on Bedrock Prompt
+  Management. Generate both, or only one.
+version: 0.1.0-rc.1
+category: other
+tags: [chat, ai-agent, aws, cdk, serverless, react, appsync, cognito, bedrock, prompt-management, agentcore, rbac]
+
+parameters:
+  # ---------------------------------------------------------------------------
+  # Project
+  # ---------------------------------------------------------------------------
+  - name: project_name
+    type: string
+    group: Project
+    prompt: "Project name?"
+    description: "Prefix of every AWS resource and npm package, e.g. acme-chat."
+    required: true
+    # Feeds PROJECT_NAME of the backend, so it must stay valid inside an S3
+    # bucket name and a Cognito domain prefix.
+    pattern: "^[a-z][a-z0-9-]{1,30}$"
+    patternHint: "lowercase letters, numbers and hyphens; must start with a letter (2-31 chars), e.g. acme-chat"
+
+  - name: components
+    type: choice
+    group: Project
+    prompt: "What do you want to generate?"
+    default: fullstack
+    choices:
+      - value: fullstack
+        label: "Backend + frontend"
+        hint: "backend/ and frontend/, ready to wire together"
+      - value: backend
+        label: "Backend only"
+        hint: "CDK stack with the chat and the AI agent"
+      - value: frontend
+        label: "Frontend only"
+        hint: "chat screen for an existing backend with this API"
+
+  # ---------------------------------------------------------------------------
+  # AWS (backend)
+  # ---------------------------------------------------------------------------
+  # Lands only in backend/.env, which is gitignored in the generated project.
+  # The AWS account is not asked: CDK takes it from the profile you deploy with.
+  # "other" is written as is to AWS_REGION and aws_region_other to AWS_REGION_OTHER;
+  # loadEnvironment() takes the second when the first is "other".
+  - name: aws_region
+    type: choice
+    group: AWS
+    prompt: "AWS region?"
+    description: "Where the backend is deployed; Bedrock and the model you pick must be available there. Pick Other to type any other region code."
+    when: "components != 'frontend'"
+    default: us-east-1
+    choices:
+      - value: us-east-1
+        label: "US East (N. Virginia) - us-east-1"
+      - value: us-east-2
+        label: "US East (Ohio) - us-east-2"
+      - value: us-west-2
+        label: "US West (Oregon) - us-west-2"
+      - value: sa-east-1
+        label: "South America (Sao Paulo) - sa-east-1"
+      - value: eu-west-1
+        label: "Europe (Ireland) - eu-west-1"
+      - value: other
+        label: "Other"
+        hint: "you will type the region code"
+
+  - name: aws_region_other
+    type: string
+    group: AWS
+    prompt: "Which AWS region?"
+    description: "The region code, e.g. ap-southeast-2 or eu-central-1. Bedrock and the model you pick must be available there."
+    when: "components != 'frontend' && aws_region == 'other'"
+    default: ""
+    pattern: "^[a-z]{2}(-[a-z]+)+-[0-9]$"
+    patternHint: "an AWS region code, e.g. eu-central-1"
+
+  # Written to backend/.env as MEDIA_RETENTION_DAYS: a lifecycle expiration on
+  # the chat media bucket (uploaded files and voice answers).
+  - name: media_retention_days
+    type: string
+    group: AWS
+    prompt: "Days to keep chat files?"
+    description: "Days to keep the files users upload and the voice answers in S3. Empty = keep forever."
+    when: "components != 'frontend'"
+    default: ""
+    pattern: "^([1-9][0-9]{0,4})?$"
+    patternHint: "a whole number of days (1 to 99999), or empty to keep them forever"
+
+  # ---------------------------------------------------------------------------
+  # Agent (backend)
+  # ---------------------------------------------------------------------------
+  # Written to backend/.env as AGENT_RUNTIME. This template always has the
+  # agent: its Agente IA screen configures it.
+  - name: agent_runtime
+    type: choice
+    group: Agent
+    prompt: "AI agent to answer the web chat?"
+    description: "Where the AI agent runs. Both runtimes use the same agent code (backend/src/agent)."
+    when: "components != 'frontend'"
+    default: agentcore
+    choices:
+      - value: agentcore
+        label: "AgentCore (recommended)"
+        hint: "managed runtime: memory, traces, isolated sessions, scales"
+      - value: lambda
+        label: "Lambda"
+        hint: "simpler, low traffic; same agent code"
+
+  - name: agent_model
+    type: string
+    group: Agent
+    prompt: "Bedrock model for the agent?"
+    description: "A Bedrock model id or inference profile, e.g. us.anthropic.claude-sonnet-4-6. Enable access to it in the account (Bedrock > Model access)."
+    when: "components != 'frontend'"
+    default: us.anthropic.claude-sonnet-4-6
+    pattern: "^[a-z0-9-]+(\\.[a-z0-9-]+)+(:[0-9]+)?$"
+    patternHint: "a Bedrock model id, e.g. us.anthropic.claude-sonnet-4-6 or anthropic.claude-3-5-haiku-20241022-v1:0"
+
+  # Written as a double-quoted value in backend/.env, like any free text answer.
+  - name: agent_business_description
+    type: string
+    group: Agent
+    prompt: "What does the business do, in a sentence or two?"
+    description: "Seeds the agent's base prompt (what it may talk about). Editable later in Parameter Store without a deploy."
+    when: "components != 'frontend'"
+    default: ""
+    pattern: "^[^\"\\\\]{0,500}$"
+    patternHint: "up to 500 characters, without double quotes or backslashes"
+
+  - name: agent_memory
+    type: choice
+    group: Agent
+    prompt: "What should the agent remember?"
+    description: "What the agent remembers about a user across conversations. AgentCore Memory keeps it for 30 days, and the extra modes cost a few more model calls per conversation. How long a single conversation lasts is set later, in Agente IA > Memoria y límites. If unsure, pick Facts and summaries."
+    when: "components != 'frontend'"
+    default: conversation
+    choices:
+      - value: conversation
+        label: "The conversation"
+        hint: "only the current conversation; the next one starts blank"
+      - value: facts
+        label: "Facts"
+        hint: "+ saved facts and preferences, e.g. usual address or favourite product"
+      - value: facts_summaries
+        label: "Facts and summaries"
+        hint: "+ a short summary of past conversations, so the agent picks up where it left off"
+      - value: "off"
+        label: "Nothing"
+        hint: "no memory at all; every message is answered on its own"
+
+  - name: agent_rate_limit_per_hour
+    type: string
+    group: Agent
+    prompt: "Max agent replies per user per hour? (optional)"
+    description: "Beyond it the agent is not called (protects cost) and the chat tells the user to wait. Leave empty for no limit; it can be changed later in Agente IA > Memoria y límites."
+    when: "components != 'frontend'"
+    default: ""
+    pattern: "^([1-9][0-9]{0,3})?$"
+    patternHint: "a whole number from 1 to 9999, e.g. 30, or empty for no limit"
+
+  # Written to backend/.env as VOICE_PROVIDER and to frontend/.env as
+  # VITE_VOICE_PROVIDER: the backend deploys the voice resources and the frontend
+  # shows the Voz screen only with polly. Asked in both parts of the project.
+  - name: voice
+    type: choice
+    group: Agent
+    prompt: "Voice for the agent?"
+    description: "Users can record voice notes, transcribed with Amazon Transcribe, and answers can also come as audio (Amazon Polly). The Voz screen then picks the voice and when to answer by audio; each one is billed per use."
+    default: none
+    choices:
+      - value: none
+        label: "None"
+        hint: "text, images and files only; no voice notes or voice answers"
+      - value: polly
+        label: "Amazon Polly"
+        hint: "transcribes voice notes and can answer with audio"
+
+  # ---------------------------------------------------------------------------
+  # Frontend
+  # ---------------------------------------------------------------------------
+  - name: package_manager
+    type: choice
+    group: Frontend
+    prompt: "Package manager for the frontend?"
+    when: "components != 'backend'"
+    default: npm
+    choices: [{ value: npm }, { value: pnpm }, { value: yarn }]
+
+  # Written into frontend/src/styles/brand.json, the one place the brand lives:
+  # tailwind.config.ts turns each hex into a full palette at build time.
+  - name: brand_color
+    type: string
+    group: Frontend
+    prompt: "Main brand colour?"
+    description: "A hex such as #E30613, for buttons, highlights and the sign-in screen; editable later in frontend/src/styles/brand.json."
+    when: "components != 'backend'"
+    default: "#3B82F6"
+    pattern: "^#[0-9A-Fa-f]{6}$"
+    patternHint: "a 6-digit hex with #, e.g. #E30613 (red) or #0057A8 (blue)"
+
+  - name: brand_secondary_color
+    type: string
+    group: Frontend
+    prompt: "Secondary colour?"
+    description: "A hex for the sidebar and secondary buttons; the default is a dark slate. Editable later in frontend/src/styles/brand.json."
+    when: "components != 'backend'"
+    default: "#1E293B"
+    pattern: "^#[0-9A-Fa-f]{6}$"
+    patternHint: "a 6-digit hex with #, e.g. #1E293B"
+
+  # Selects one file under frontend/src/features/auth/layouts (see include) and
+  # is written into that folder's index.ts.
+  - name: login_layout
+    type: choice
+    group: Frontend
+    prompt: "Sign-in screen layout?"
+    description: "What users see first. Basic: one centred card. Brand panel: colour panel beside the form. Insights: dark panel with a chart beside the form. Orbit: big greeting with animated orbits. All use your brand colour and logo, and can be changed later."
+    when: "components != 'backend'"
+    default: basic
+    choices:
+      - value: basic
+        label: "Basic"
+        hint: "simplest: a centred sign-in card on a soft brand-colour background"
+      - value: brand-panel
+        label: "Brand panel"
+        hint: "brand-colour gradient panel with your highlights on one side, the form card on the other"
+      - value: insights
+        label: "Insights"
+        hint: "dark panel with lines and a chart plus feature pills, the bare form beside it; looks like a data product"
+      - value: orbit
+        label: "Orbit"
+        hint: "big greeting and the form on one side, animated orbits around your logo on the other; the most visual"
+
+  # ---------------------------------------------------------------------------
+  # Access
+  # ---------------------------------------------------------------------------
+  - name: auth_provider
+    type: choice
+    group: Access
+    prompt: "How will users sign in?"
+    when: "components != 'backend'"
+    default: mock
+    choices:
+      - value: mock
+        label: "Mock (no AWS)"
+        hint: "demo users and a demo agent that answers locally; switch to cognito in .env after deploying"
+      - value: cognito
+        label: "Cognito user pool"
+        hint: "real users, from the deployed backend"
+
+  - name: cognito_user_pool_id
+    type: string
+    group: Access
+    prompt: "Cognito user pool id?"
+    description: "Backend output UserPoolId, e.g. us-east-1_abc123. Can be left empty and set in frontend/.env after deploying."
+    when: "components != 'backend' && auth_provider == 'cognito'"
+    default: ""
+    pattern: "^([a-z]{2}-[a-z]+-[0-9]_[A-Za-z0-9]+)?$"
+    patternHint: "a Cognito user pool id such as us-east-1_abc123"
+
+  - name: cognito_user_pool_client_id
+    type: string
+    group: Access
+    prompt: "Cognito app client id?"
+    description: "Backend output of the public app client. Can be left empty and set in frontend/.env after deploying."
+    when: "components != 'backend' && auth_provider == 'cognito'"
+    default: ""
+    pattern: "^[a-z0-9]*$"
+    patternHint: "the public Cognito app client id (lowercase letters and digits)"
+
+  # Both sides: rendered comma-joined into backend SSO_PROVIDERS (the stack
+  # derives each provider from it) and frontend VITE_AUTH_SSO_PROVIDERS (the
+  # sign-in buttons). The empty default keeps both lines empty, not a token.
+  - name: sso_providers
+    type: multichoice
+    group: Access
+    prompt: "Also sign in with Microsoft or Google?"
+    description: "Adds those buttons next to email and password, through Cognito. Needs an app registered at each provider (README). None = email and password only."
+    when: "auth_provider == 'cognito' || components == 'backend'"
+    default: []
+    choices:
+      - value: microsoft
+        label: "Microsoft (Entra ID)"
+      - value: google
+        label: "Google"
+
+  # One answer for both sides: the frontend shows the code step (mock code
+  # 000000 under mock auth) and the backend turns on Cognito email MFA.
+  - name: login_otp
+    type: boolean
+    group: Access
+    prompt: "Require a 2FA code after the password?"
+    description: "A one-time code sent by email. With mock sign-in the code is 000000."
+    default: false
+
+  # With email MFA on, the backend refuses to synth without a sender, so the
+  # pattern rejects an empty answer whenever this is asked. The empty default is
+  # only for the conditioned-out case: without it the literal token would be
+  # left in backend/.env.
+  - name: ses_from_email
+    type: string
+    group: Access
+    prompt: "Email address that sends the 2FA codes?"
+    description: "Must be a verified identity in Amazon SES, in the same region, e.g. no-reply@example.com."
+    when: "components != 'frontend' && login_otp"
+    default: ""
+    pattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    patternHint: "an email address, e.g. no-reply@example.com"
+
+  # The hidden developer role: the deploy puts these users in it. They see
+  # every screen, including Agente IA, and are the only ones who can make
+  # someone else a developer. Admin is always created.
+  - name: developer_emails
+    type: string
+    group: Access
+    prompt: "Developer emails?"
+    description: "Comma-separated emails of the users the deploy makes developers (they must exist in Cognito; can be set later as DEVELOPER_EMAILS in backend/.env)."
+    when: "components != 'frontend'"
+    default: ""
+    pattern: '^([^@\s,]+@[^@\s,]+(,\s*[^@\s,]+@[^@\s,]+)*)?$'
+    patternHint: "emails separated by commas, e.g. ana@example.com,luis@example.com"
+
+  # ---------------------------------------------------------------------------
+  # Connections (frontend to a deployed backend)
+  # ---------------------------------------------------------------------------
+  - name: api_base_url
+    type: string
+    group: Connections
+    prompt: "Backend API URL?"
+    description: "The address of the backend API. It does not exist yet: AWS creates it when you deploy (npx cdk deploy prints it as RestApiUrl). Leave empty now and paste it in frontend/.env as VITE_API_BASE_URL afterwards; the next steps explain it."
+    when: "components != 'backend'"
+    default: ""
+
+  - name: appsync_url
+    type: string
+    group: Connections
+    prompt: "Realtime (AppSync) URL?"
+    description: "The address for live chat updates (the agent's answers). Created at deploy time too (printed as ChatEventsGraphqlUrl). Leave empty now and paste it in frontend/.env afterwards; without it the answers do not appear live."
+    when: "components != 'backend'"
+    default: ""
+
+templating:
+  engine: token
+
+  # Copied without substitution: they carry double-brace variables that the
+  # token engine would otherwise blank out.
+  exclude:
+    # The prompt manager's own double-brace variables (Bedrock Prompt Management
+    # syntax), in code, help texts and tests: copied as they are.
+    - "docs/PROMPT_MANAGER.md"
+    - "backend/src/agent/src/agent_core/config.py"
+    - "backend/src/lambda/agent/config-admin/index.py"
+    - "backend/test/agent/test_bedrock_prompt.py"
+    - "backend/test/python/test_agent_config_admin.py"
+    - "frontend/src/features/agent/AgentConfigPage.tsx"
+    - "frontend/src/features/agent/AgentConfigPage.test.tsx"
+    - "frontend/src/features/agent/agentConfigService.ts"
+    - "frontend/src/features/agent/components/ParametersPanel.tsx"
+    - "frontend/src/features/agent/components/VersionHistory.tsx"
+    - "frontend/src/features/agent/types.ts"
+
+  skip:
+    # Bytecode Python leaves behind when the backend tests run in this folder.
+    - "backend/**/__pycache__/**"
+    # A virtualenv made to run the agent tests locally.
+    - "backend/**/.venv/**"
+    - "frontend/dist/**"
+    - "frontend/.env.local"
+    # Spanish words for the CLI's language selector; CLIs that predate it would
+    # otherwise copy the file into the project.
+    - "arkho.template.es.yaml"
+
+  include:
+    # Only pnpm reads it; npm and yarn run esbuild's postinstall on their own.
+    - path: "frontend/pnpm-workspace.yaml"
+      when: "package_manager == 'pnpm' && components != 'backend'"
+
+    # One sign-in layout per project; layouts/index.ts re-exports the chosen one.
+    - path: "frontend/src/features/auth/layouts/basic.tsx"
+      when: "login_layout == 'basic' && components != 'backend'"
+    - path: "frontend/src/features/auth/layouts/brand-panel.tsx"
+      when: "login_layout == 'brand-panel' && components != 'backend'"
+    - path: "frontend/src/features/auth/layouts/insights.tsx"
+      when: "login_layout == 'insights' && components != 'backend'"
+    - path: "frontend/src/features/auth/layouts/orbit.tsx"
+      when: "login_layout == 'orbit' && components != 'backend'"
+
+    # `**` does not match dotfiles (.gitignore, .husky/...), so each tree needs
+    # the dot patterns too, or a backend-only project would still get them.
+    - path: "backend/**"
+      when: "components != 'frontend'"
+    - path: "backend/.*"
+      when: "components != 'frontend'"
+    - path: "backend/**/.*"
+      when: "components != 'frontend'"
+    - path: "backend/.*/**"
+      when: "components != 'frontend'"
+    - path: "backend/**/.*/**"
+      when: "components != 'frontend'"
+
+    - path: "frontend/**"
+      when: "components != 'backend'"
+    - path: "frontend/.*"
+      when: "components != 'backend'"
+    - path: "frontend/**/.*"
+      when: "components != 'backend'"
+    - path: "frontend/.*/**"
+      when: "components != 'backend'"
+    - path: "frontend/**/.*/**"
+      when: "components != 'backend'"
+
+nextSteps:
+  # Written as "command   # explanation"; a line starting with # is text only and
+  # "## " starts an unnumbered section (numbering restarts).
+  # Not `cd {{ project_name }}`: the folder is named after the CLI's own project-name
+  # answer, which may differ from this parameter when the first one failed its pattern.
+  # One command per step so each can be run on its own; the last step of each part
+  # is the same commands chained, for whoever prefers one line.
+  - "# Open the generated project folder; README.md has the full guide"
+  - "## BACKEND (if generated) - all local, nothing is deployed"
+  - "cd backend   # Enter the backend"
+  - "npm install   # Install dependencies (skip it if the CLI already installed them)"
+  - "npm test   # Run the CDK tests"
+  - "npx cdk synth --quiet   # Build the CloudFormation template without deploying"
+  - "cd backend && npm install && npm test && npx cdk synth --quiet   # Backend, all in one line"
+  - "## FRONTEND (if generated) - with mock sign-in it runs on demo data"
+  - "cd frontend   # Enter the frontend"
+  - "{{ package_manager }} install   # Install dependencies (skip it if the CLI already installed them)"
+  - "{{ package_manager }} run dev   # Start it at http://localhost:5173 (the chat at /chat)"
+  - "cd frontend && {{ package_manager }} install && {{ package_manager }} run dev   # Frontend, all in one line"
+  - "## SIGN IN WITH MICROSOFT / GOOGLE (if chosen)"
+  - "# Deploy once; output CognitoIdpRedirectUri is the redirect URI to register"
+  - "# Microsoft: Azure portal > Entra ID > App registrations > New (Web)"
+  - "# Add the redirect URI; note Client ID and Tenant ID; create a Client secret"
+  - "# backend/.env: ENTRA_ID_CLIENT_ID, ENTRA_ID_CLIENT_SECRET, ENTRA_ID_ISSUER_URL"
+  - "# Issuer URL: https://login.microsoftonline.com/<tenant-id>/v2.0"
+  - "# Google: Cloud Console > APIs & Services > OAuth consent screen"
+  - "# Credentials > OAuth client ID (Web application), same redirect URI"
+  - "# backend/.env: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET"
+  - "# Redeploy (npx cdk deploy in backend/) to create the providers"
+  - "# frontend/.env: VITE_COGNITO_DOMAIN = output CognitoDomainUrl"
+  - "## AI AGENT (if chosen) - backend/src/agent, deployed with the backend"
+  - "# Bedrock console > Model access: enable the model in AGENT_MODEL_ID (backend/.env) first"
+  - "# Docker must be running for npx cdk deploy: the agent image (ARM64) is built on deploy"
+  - "# backend/.env DEVELOPER_EMAILS: your email, so the deploy makes you developer (sign in once first)"
+  - "# Web > Configuración > Agente IA (developers): instructions, messages, model, variables"
+  - "# Guardar borrador creates the prompt <project>-<env>-agent in Bedrock Prompt Management"
+  - "# Publicar makes a Bedrock version the agent uses within a minute; Historial activates older ones"
+  - "# Agente IA > Memoria y límites: how much the agent remembers and the answers-per-hour cap (no deploy)"
+  - "# docs/PROMPT_MANAGER.md: how it works with Bedrock, the table and the AWS console"
+  - "## AFTER THE FIRST DEPLOY - connect the frontend to the backend"
+  - "# npx cdk deploy (in backend/) prints an Outputs list at the end; also in the CloudFormation console > your stack > Outputs"
+  - "# RestApiUrl -> frontend/.env VITE_API_BASE_URL (empty during generation)"
+  - "# ChatEventsGraphqlUrl -> frontend/.env VITE_APPSYNC_URL (the answers appear live)"
+  - "# UserPoolId and the app client id -> frontend/.env, then set the sign-in to cognito"
+  - "## ROLES, DASHBOARD AND VOICE"
+  - "# Configuración > Roles y permisos: create roles (as a copy of another), pick their pages and actions and arrange the menu; docs/ACCESS.md"
+  - "# Dashboard > Uso y costos: messages, agent turns and estimated cost; Chat > the conversation list and the agent"
+  - "# VOICE_PROVIDER=polly in backend/.env and VITE_VOICE_PROVIDER in frontend/.env (if voice was chosen)"
+  - "# Configuración > Voz: Polly voice, Transcribe language and when to answer with audio"

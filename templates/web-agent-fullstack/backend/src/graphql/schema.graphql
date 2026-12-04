@@ -1,0 +1,45 @@
+# Realtime event channel the front subscribes to through aws-amplify.
+#
+# Nothing is stored here: the mutation runs on a NONE data source, so AppSync
+# only forwards the published event to the clients subscribed to its id. The
+# chats themselves are persisted in DynamoDB by the chat functions.
+#
+# The backend publishes with IAM (common.chat.realtime) and the front
+# subscribes with its Cognito ID token through the Lambda authorizer
+# (src/lambda/access/appsync-authorizer checks the token and the `chat`
+# permission of the user's roles), so a browser can listen but never emit.
+#
+# Channels: one per user, `chat-<the user's Cognito sub>`. A resolver on
+# `onEvent` (ChatFactory) refuses any other id, so a user only ever listens to
+# their own chats. Events: agent_typing, message, message_failed
+# (docs/CHAT_API.md).
+
+type Event @aws_iam @aws_cognito_user_pools @aws_lambda {
+  id: ID!
+  type: String!
+  message: String
+  payload: AWSJSON
+  timestamp: AWSDateTime!
+}
+
+type Mutation {
+  publishEvent(id: ID!, type: String!, message: String, payload: AWSJSON): Event @aws_iam
+}
+
+type Subscription {
+  onEvent(id: ID!): Event
+    @aws_subscribe(mutations: ["publishEvent"])
+    @aws_lambda
+}
+
+# GraphQL requires a query root type and this API only publishes, so the single
+# query is a connectivity check.
+type Query {
+  ping: String! @aws_iam @aws_cognito_user_pools @aws_lambda
+}
+
+schema {
+  query: Query
+  mutation: Mutation
+  subscription: Subscription
+}

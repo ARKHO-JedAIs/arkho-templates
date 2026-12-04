@@ -1,0 +1,373 @@
+/* Design tokens */
+@import './styles/colors.css';
+/* Font */
+@import '@fontsource-variable/public-sans';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    /* Base type scale: 16px */
+    font-size: 16px;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    @apply font-sans;
+    /* Prevent mobile auto-zoom */
+    -webkit-text-size-adjust: 100%;
+    -ms-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    /* Mobile rendering */
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    /* Base line height */
+    line-height: 1.6;
+    /* Slightly open tracking */
+    letter-spacing: -0.011em;
+  }
+
+  /* ===== TYPE HIERARCHY =====
+     Size/weight/leading only - colour is deliberately NOT set on the base tag.
+     A `color:` on h1-h6/p would out-specify any Tailwind colour class set on
+     the component (e.g. `text-white` inside a dark chat bubble would still
+     render grey). Default colour comes from `body { @apply text-foreground }`;
+     each component opts out with its own Tailwind class. */
+  h1 {
+    @apply text-3xl font-semibold tracking-tight;
+    line-height: 1.2;
+  }
+
+  h2 {
+    @apply text-2xl font-semibold tracking-tight;
+    line-height: 1.25;
+  }
+
+  h3 {
+    @apply text-xl font-semibold;
+    line-height: 1.3;
+  }
+
+  h4 {
+    @apply text-lg font-medium;
+    line-height: 1.35;
+  }
+
+  h5 {
+    @apply text-base font-medium;
+    line-height: 1.4;
+  }
+
+  h6 {
+    @apply text-sm font-medium uppercase tracking-wide;
+    line-height: 1.4;
+  }
+
+  p {
+    @apply text-base;
+  }
+
+  /* Small / auxiliary text */
+  small,
+  .text-small {
+    @apply text-sm;
+  }
+
+  /* Labels and captions */
+  .label,
+  .caption {
+    @apply text-xs font-medium uppercase tracking-wider;
+  }
+
+  /* Prevent iOS input zoom */
+  input[type='text'],
+  input[type='email'],
+  input[type='password'],
+  input[type='search'],
+  textarea {
+    font-size: 16px;
+  }
+
+  /* Touch manipulation for interactives */
+  button,
+  a,
+  [role='button'] {
+    touch-action: manipulation;
+  }
+
+  /* Accessible focus ring */
+  :focus-visible {
+    outline: 2px solid hsl(var(--brand-navy));
+    outline-offset: 2px;
+  }
+
+  /* Use focus-visible instead of the default outline */
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
+}
+
+/* ===== UTILITY COMPONENTS ===== */
+@layer components {
+  /* A {parameter} of the agent instructions, shown as a chip. */
+  .instructions-variable {
+    @apply rounded bg-primary-light px-1 py-0.5 font-mono text-[0.92em] font-bold text-foreground;
+  }
+
+  /* The rich view of the agent instructions: Markdown shown as formatted text. */
+  .instructions-rich h2 {
+    @apply mb-1.5 mt-4 text-base font-bold text-foreground first:mt-0;
+  }
+  .instructions-rich h3 {
+    @apply mb-1 mt-3 text-sm font-bold text-foreground first:mt-0;
+  }
+  .instructions-rich h1 {
+    @apply mb-2 mt-4 text-lg font-bold text-foreground first:mt-0;
+  }
+  .instructions-rich p {
+    @apply my-1.5;
+  }
+  .instructions-rich ul {
+    @apply my-1.5 list-disc pl-5;
+  }
+  .instructions-rich ol {
+    @apply my-1.5 list-decimal pl-5;
+  }
+  .instructions-rich li > p {
+    @apply my-0.5;
+  }
+  .instructions-rich code {
+    @apply rounded bg-muted px-1 py-0.5 font-mono text-[0.92em];
+  }
+  .instructions-rich pre {
+    @apply my-2 rounded-lg bg-muted p-3 font-mono text-xs;
+  }
+  .instructions-rich hr {
+    @apply my-3 border-border;
+  }
+  .instructions-rich p.is-editor-empty:first-child::before {
+    @apply pointer-events-none float-left h-0 text-muted-foreground;
+    content: attr(data-placeholder);
+  }
+
+  /* Page container with consistent spacing */
+  .page-container {
+    @apply w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8;
+  }
+
+  /* Card with a subtle shadow */
+  .card-elevated {
+    @apply bg-card rounded-lg border border-border;
+    box-shadow: var(--shadow-sm);
+  }
+
+  /* Card with shadow only */
+  .card-shadow {
+    @apply bg-card rounded-lg;
+    box-shadow: var(--shadow-md);
+  }
+
+  /* Subtle divider */
+  .divider {
+    @apply h-px w-full bg-border;
+  }
+
+  /* Badge / chip base */
+  .badge {
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium;
+  }
+
+  .badge-primary {
+    @apply badge;
+    background-color: hsl(var(--brand-navy-light));
+    color: hsl(var(--brand-navy-active));
+  }
+
+  .badge-secondary {
+    @apply badge;
+    background-color: hsl(var(--brand-dark-light));
+    color: hsl(var(--brand-dark));
+  }
+
+  .badge-success {
+    @apply badge;
+    background-color: hsl(var(--success-light));
+    color: hsl(var(--success));
+  }
+
+  .badge-error {
+    @apply badge;
+    background-color: hsl(var(--error-light));
+    color: hsl(var(--error));
+  }
+
+  .badge-warning {
+    @apply badge;
+    background-color: hsl(var(--warning-light));
+    color: hsl(var(--brand-gray-900));
+  }
+
+  /* A soft ring that pulses out of the AI agent's badge while it answers. */
+  .agent-pulse {
+    animation: agent-pulse 1.8s infinite;
+  }
+
+  @keyframes agent-pulse {
+    0% {
+      box-shadow: 0 0 0 0 hsl(var(--agent) / 0.45);
+    }
+    70% {
+      box-shadow: 0 0 0 8px hsl(var(--agent) / 0);
+    }
+    100% {
+      box-shadow: 0 0 0 0 hsl(var(--agent) / 0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .agent-pulse {
+      animation: none;
+    }
+  }
+
+  /* ARKHO's mark in the chat: the drops breathe in the empty chat and trade sides while the agent works. */
+  .arkho-mark-idle .arkho-drop-a {
+    animation: arkho-pull-a 3.4s ease-in-out infinite;
+  }
+  .arkho-mark-idle .arkho-drop-b {
+    animation: arkho-pull-b 3.4s ease-in-out infinite;
+  }
+  .arkho-mark-idle .arkho-drop-c {
+    animation: arkho-pull-c 3.4s ease-in-out infinite;
+  }
+
+  /* Thinking: the side drops and the middle one trade places, left and right, and back; while
+     the sides grow the middle one shrinks, and the other way round on the way back. */
+  .arkho-mark circle {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .arkho-mark-busy .arkho-drop-a,
+  .arkho-mark-busy .arkho-drop-b {
+    animation: arkho-swap-side 3.4s ease-in-out infinite;
+  }
+  .arkho-mark-busy .arkho-drop-c {
+    animation: arkho-swap-middle 3.4s ease-in-out infinite;
+  }
+
+  @keyframes arkho-pull-a {
+    50% {
+      transform: translate(24px, 28px);
+    }
+  }
+  @keyframes arkho-pull-b {
+    50% {
+      transform: translate(24px, -28px);
+    }
+  }
+  @keyframes arkho-pull-c {
+    50% {
+      transform: translate(-22px, 0);
+    }
+  }
+  @keyframes arkho-swap-side {
+    0%,
+    100% {
+      transform: translateX(0) scale(0.8);
+    }
+    50% {
+      transform: translateX(111px) scale(1.3);
+    }
+  }
+  @keyframes arkho-swap-middle {
+    0%,
+    100% {
+      transform: translateX(0) scale(1.3);
+    }
+    50% {
+      transform: translateX(-111px) scale(0.8);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .arkho-mark circle {
+      animation: none !important;
+    }
+  }
+
+  /* Home orbit: a light that runs along each spoke, toward the centre. */
+  .home-flow-v {
+    animation: home-flow-v 2s ease-in-out infinite;
+  }
+
+  .home-flow-h {
+    animation: home-flow-h 2s ease-in-out infinite;
+  }
+
+  @keyframes home-flow-v {
+    0% {
+      transform: translateY(150%);
+      opacity: 0;
+    }
+    50% {
+      opacity: 1;
+    }
+    100% {
+      transform: translateY(-150%);
+      opacity: 0;
+    }
+  }
+
+  @keyframes home-flow-h {
+    0% {
+      transform: translateX(150%);
+      opacity: 0;
+    }
+    50% {
+      opacity: 1;
+    }
+    100% {
+      transform: translateX(-150%);
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .home-flow-v,
+    .home-flow-h {
+      animation: none;
+      opacity: 0;
+    }
+  }
+
+  /* Highlighted text */
+  .text-highlight {
+    color: hsl(var(--brand-navy));
+    font-weight: 600;
+  }
+
+  /* Styled link */
+  .link {
+    color: hsl(var(--brand-navy));
+    text-decoration: none;
+    transition: color 0.15s ease;
+  }
+
+  .link:hover {
+    color: hsl(var(--brand-navy-hover));
+    text-decoration: underline;
+  }
+}
+
+:root {
+  font-family: 'Public Sans Variable', Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}

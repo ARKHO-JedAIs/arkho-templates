@@ -54,7 +54,7 @@ Una página nueva **arranca solo para admin y developer**. Al abrir **Roles y pe
 | Qué rol tiene cada usuario | **Grupo de Cognito** (`developer`, `admin` o uno creado en la pantalla), que viaja en el token. Sin grupo de rol, sin acceso. |
 | Qué puede hacer cada rol | Tabla DynamoDB **`<prefix>-access-control`**: `ROLE#<rol>` / `PERMS` → `{menu: [...], actions: [...]}`. Los roles creados en la pantalla suman `ROLE#<rol>` / `META` con su nombre. Las APIs la leen con 60 s de caché. |
 | Páginas ya registradas | Misma tabla: `PAGES` / `REGISTRY` → `{ids: [...]}` |
-| Estructura del menú | Misma tabla: `MENU` / `LAYOUT` → `{nodes: [...]}`, con elementos `{"type":"page","id"}` o `{"type":"group","id","name","icon","children":[ids]}` |
+| Estructura del menú | Misma tabla: `MENU` / `LAYOUT` → `{nodes: [...], pageIcons?: {id: icono}}`, con elementos `{"type":"page","id"}` o `{"type":"group","id","name","icon","children":[ids]}`; `pageIcons` guarda el ícono elegido para cada página (si falta, la página usa el de su `section.tsx`) |
 | Permisos por defecto | `backend/src/layer/python-common/python/common/access/__init__.py` (`DEFAULT_PERMISSIONS`). La semilla los escribe en la tabla al desplegar, solo donde faltan o donde nadie los editó. |
 | Lo que ve el front | `GET /me/permissions` devuelve `{roles, menu, actions, layout}` (`layout` es `null` si no hay estructura guardada) |
 | La bandeja en vivo (AppSync) | Un **authorizer Lambda** revisa que el rol del usuario tenga el permiso `whatsapp`. Así cualquier rol con acceso a la bandeja recibe los mensajes en vivo. |
