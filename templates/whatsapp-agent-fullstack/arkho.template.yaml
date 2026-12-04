@@ -11,7 +11,7 @@ description: >
   Amazon Bedrock Prompt Management (instructions, model, inference parameters
   and variables, draft, versions with author, rollback and AWS console
   sync). Generate both, or only one.
-version: 0.1.0-rc.3
+version: 0.1.0-rc.4
 category: other
 tags: [whatsapp, aws, cdk, serverless, react, appsync, cognito, end-user-messaging, bedrock, prompt-management, agentcore, rbac]
 
@@ -57,20 +57,20 @@ parameters:
     type: choice
     group: WhatsApp
     prompt: "AWS region?"
-    description: "Where the backend is deployed; WhatsApp (End User Messaging Social) must be available there. Pick Other to type any other region code."
+    description: "Where the backend is deployed.\nWhatsApp (End User Messaging Social) must be available there.\nPick Other to type another region code."
     when: "components != 'frontend'"
     default: us-east-1
     choices:
       - value: us-east-1
-        label: "US East (N. Virginia) - us-east-1"
+        label: "us-east-1 · US East (N. Virginia)"
       - value: us-east-2
-        label: "US East (Ohio) - us-east-2"
+        label: "us-east-2 · US East (Ohio)"
       - value: us-west-2
-        label: "US West (Oregon) - us-west-2"
+        label: "us-west-2 · US West (Oregon)"
       - value: sa-east-1
-        label: "South America (Sao Paulo) - sa-east-1"
+        label: "sa-east-1 · South America (Sao Paulo)"
       - value: eu-west-1
-        label: "Europe (Ireland) - eu-west-1"
+        label: "eu-west-1 · Europe (Ireland)"
       - value: other
         label: "Other"
         hint: "you will type the region code"
@@ -131,7 +131,7 @@ parameters:
     type: string
     group: WhatsApp
     prompt: "Days to keep WhatsApp files?"
-    description: "Days to keep received/sent files in S3. Empty = keep forever."
+    description: "Whole number of days for the files received and sent in S3.\n1 = one day, 30 = a month, 365 = a year.\nEmpty = they stay forever."
     when: "components != 'frontend'"
     default: ""
     pattern: "^([1-9][0-9]{0,4})?$"
@@ -146,16 +146,16 @@ parameters:
     type: choice
     group: Agent
     prompt: "AI agent to answer WhatsApp?"
-    description: "Where the AI agent runs. Both runtimes use the same agent code (backend/src/agent)."
+    description: "Where the AI agent runs. Both use the same agent code (backend/src/agent).\nAgentCore runs it in a container (needs Docker to deploy); Lambda runs it as a function."
     when: "components != 'frontend'"
     default: agentcore
     choices:
       - value: agentcore
         label: "AgentCore (recommended)"
-        hint: "managed runtime: memory, traces, isolated sessions, scales"
+        hint: "runs in a container; memory, traces, sessions, scales alone"
       - value: lambda
         label: "Lambda"
-        hint: "simpler, low traffic; same agent code"
+        hint: "a function, no container; simpler, for low traffic"
 
   - name: agent_model
     type: string
@@ -171,8 +171,8 @@ parameters:
   - name: agent_business_description
     type: string
     group: Agent
-    prompt: "What does the business do, in a sentence or two?"
-    description: "Seeds the agent's base prompt (what it may talk about). Editable later in Parameter Store without a deploy."
+    prompt: "What does the business do, in a sentence or two? (optional)"
+    description: "It becomes the first draft of the agent's prompt, ready to edit in\nAgente IA (the prompt manager) after the deploy.\nYou can leave it empty and write the prompt there."
     when: "components != 'frontend'"
     default: ""
     pattern: "^[^\"\\\\]{0,500}$"
@@ -182,28 +182,28 @@ parameters:
     type: choice
     group: Agent
     prompt: "What should the agent remember?"
-    description: "What the agent remembers about a customer across conversations. AgentCore Memory keeps it for 30 days, and the extra modes cost a few more model calls per conversation. How long a single conversation lasts is set later, in Agente IA > Memoria y límites. If unsure, pick Facts and summaries."
+    description: "What the agent remembers about a customer between conversations.\nIt is kept for 30 days. If unsure, pick Facts and summaries."
     when: "components != 'frontend'"
     default: conversation
     choices:
       - value: conversation
         label: "The conversation"
-        hint: "only the current conversation; the next one starts blank"
+        hint: "forgets it all when the conversation ends"
       - value: facts
         label: "Facts"
-        hint: "+ saved facts and preferences, e.g. usual address or favourite product"
+        hint: "also keeps data, e.g. name or usual order"
       - value: facts_summaries
         label: "Facts and summaries"
-        hint: "+ a short summary of past conversations, so the agent picks up where it left off"
+        hint: "also keeps a summary of past conversations"
       - value: "off"
         label: "Nothing"
-        hint: "no memory at all; every message is answered on its own"
+        hint: "every message is answered on its own"
 
   - name: agent_rate_limit_per_hour
     type: string
     group: Agent
     prompt: "Max agent replies per customer per hour? (optional)"
-    description: "Beyond it the agent is not called (protects cost) and the customer gets one polite notice per hour. Leave empty for no limit; it can be changed later in Agente IA > Memoria y límites."
+    description: "Past the limit the agent is not called and the customer gets one polite notice per hour.\nProtects the cost. Empty = no limit.\nExample: 30."
     when: "components != 'frontend'"
     default: ""
     pattern: "^([1-9][0-9]{0,3})?$"
@@ -216,7 +216,7 @@ parameters:
     type: choice
     group: Agent
     prompt: "Voice for the agent?"
-    description: "Voice notes are transcribed (Amazon Transcribe) and answers can be sent as audio (Amazon Polly). The Voz screen then picks the voice and when to answer by audio; each one is billed per use."
+    description: "Voice notes: they are transcribed (Amazon Transcribe).\nVoice answers: the agent can reply with audio (Amazon Polly).\nToday both turn on together. Billed per use."
     default: none
     choices:
       - value: none
@@ -224,7 +224,7 @@ parameters:
         hint: "text only; voice notes reach the agent as [Audio]"
       - value: polly
         label: "Amazon Polly"
-        hint: "transcribes voice notes and can answer with audio"
+        hint: "voice notes + voice answers"
 
   # ---------------------------------------------------------------------------
   # Frontend
@@ -243,9 +243,9 @@ parameters:
     type: string
     group: Frontend
     prompt: "Main brand colour?"
-    description: "A hex such as #E30613, for buttons, highlights and the sign-in screen; editable later in frontend/src/styles/brand.json."
+    description: "Hex colour for buttons and highlights. Default: ARKHO green.\nChange it later in frontend/src/styles/brand.json."
     when: "components != 'backend'"
-    default: "#3B82F6"
+    default: "#36D9A3"
     pattern: "^#[0-9A-Fa-f]{6}$"
     patternHint: "a 6-digit hex with #, e.g. #E30613 (red) or #0057A8 (blue)"
 
@@ -253,11 +253,11 @@ parameters:
     type: string
     group: Frontend
     prompt: "Secondary colour?"
-    description: "A hex for the sidebar and secondary buttons; the default is a dark slate. Editable later in frontend/src/styles/brand.json."
+    description: "Hex colour for the sidebar and secondary buttons.\nDefault: ARKHO navy, the colour of the logo."
     when: "components != 'backend'"
-    default: "#1E293B"
+    default: "#2D3B50"
     pattern: "^#[0-9A-Fa-f]{6}$"
-    patternHint: "a 6-digit hex with #, e.g. #1E293B"
+    patternHint: "a 6-digit hex with #, e.g. #2D3B50"
 
   # Selects one file under frontend/src/features/auth/layouts (see include) and
   # is written into that folder's index.ts.
@@ -265,7 +265,7 @@ parameters:
     type: choice
     group: Frontend
     prompt: "Sign-in screen layout?"
-    description: "What users see first. Basic: one centred card. Brand panel: colour panel beside the form. Insights: dark panel with a chart beside the form. Orbit: big greeting with animated orbits. All use your brand colour and logo, and can be changed later."
+    description: "What users see first. All use your colours and logo.\nYou can change it later."
     when: "components != 'backend'"
     default: basic
     choices:
@@ -289,21 +289,22 @@ parameters:
     type: choice
     group: Access
     prompt: "How will users sign in?"
+    description: "Mock does not use Cognito: it is a local simulation to see the screens.\nCognito signs in against the user pool the backend creates.\nOne line in frontend/.env (VITE_AUTH_PROVIDER) switches between them."
     when: "components != 'backend'"
     default: mock
     choices:
       - value: mock
         label: "Mock (no AWS)"
-        hint: "demo users and demo WhatsApp data; switch to cognito in .env after deploying"
+        hint: "no AWS: demo users and WhatsApp data"
       - value: cognito
         label: "Cognito user pool"
-        hint: "real users, from the deployed backend"
+        hint: "real users of the deployed backend"
 
   - name: cognito_user_pool_id
     type: string
     group: Access
     prompt: "Cognito user pool id?"
-    description: "Backend output UserPoolId, e.g. us-east-1_abc123. Can be left empty and set in frontend/.env after deploying."
+    description: "Backend output: UserPoolId. Example: us-east-1_abc123.\nEmpty for now? Set it in frontend/.env after deploying."
     when: "components != 'backend' && auth_provider == 'cognito'"
     default: ""
     pattern: "^([a-z]{2}-[a-z]+-[0-9]_[A-Za-z0-9]+)?$"
@@ -313,7 +314,7 @@ parameters:
     type: string
     group: Access
     prompt: "Cognito app client id?"
-    description: "Backend output of the public app client. Can be left empty and set in frontend/.env after deploying."
+    description: "Backend output: the public app client id.\nEmpty for now? Set it in frontend/.env after deploying."
     when: "components != 'backend' && auth_provider == 'cognito'"
     default: ""
     pattern: "^[a-z0-9]*$"
@@ -326,7 +327,7 @@ parameters:
     type: multichoice
     group: Access
     prompt: "Also sign in with Microsoft or Google?"
-    description: "Adds those buttons next to email and password, through Cognito. Needs an app registered at each provider (README). None = email and password only."
+    description: "Adds their buttons next to email and password.\nEach one needs an app registered at the provider (see README)."
     when: "auth_provider == 'cognito' || components == 'backend'"
     default: []
     choices:
@@ -352,7 +353,7 @@ parameters:
     type: string
     group: Access
     prompt: "Email address that sends the 2FA codes?"
-    description: "Must be a verified identity in Amazon SES, in the same region, e.g. no-reply@example.com."
+    description: "The sender address. After deploying you verify it in Amazon SES\n(same region), so use one you can receive mail on.\nExample: no-reply@example.com."
     when: "components != 'frontend' && login_otp"
     default: ""
     pattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
@@ -365,7 +366,7 @@ parameters:
     type: string
     group: Access
     prompt: "Developer emails?"
-    description: "Comma-separated emails of the users the deploy makes developers (they must exist in Cognito; can be set later as DEVELOPER_EMAILS in backend/.env)."
+    description: "The developer role sees every screen, including Agente IA, and is\nthe only one that can make other developers. Admin is always created.\nSeparate emails with commas. They must exist in Cognito.\nLater: DEVELOPER_EMAILS in backend/.env."
     when: "components != 'frontend'"
     default: ""
     pattern: '^([^@\s,]+@[^@\s,]+(,\s*[^@\s,]+@[^@\s,]+)*)?$'
@@ -378,7 +379,7 @@ parameters:
     type: string
     group: Connections
     prompt: "Backend API URL?"
-    description: "The address of the backend API. It does not exist yet: AWS creates it when you deploy (npx cdk deploy prints it as RestApiUrl). Leave empty now and paste it in frontend/.env as VITE_API_BASE_URL afterwards; the next steps explain it."
+    description: "It does not exist yet: AWS creates it when you deploy.\nLeave it empty now.\nAfter `npx cdk deploy`, copy RestApiUrl into frontend/.env as VITE_API_BASE_URL."
     when: "components != 'backend'"
     default: ""
 
@@ -386,7 +387,7 @@ parameters:
     type: string
     group: Connections
     prompt: "Realtime (AppSync) URL?"
-    description: "The address for live inbox updates. Created at deploy time too (printed as WhatsAppEventsGraphqlUrl). Leave empty now and paste it in frontend/.env afterwards; without it the inbox works but refreshes slowly."
+    description: "Live updates of the inbox. Also created on deploy.\nLeave it empty now.\nAfter `npx cdk deploy`, copy WhatsAppEventsGraphqlUrl into frontend/.env as VITE_APPSYNC_URL.\nWithout it the inbox works but needs a refresh."
     when: "components != 'backend'"
     default: ""
 
