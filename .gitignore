@@ -5,3 +5,12 @@ MANIFESTS.md
 # only ignored where a template happens to ship its own rule, so it can be
 # staged at the repo root, in templates/, or inside a template that lacks one.
 .DS_Store
+
+# Lockfiles a template author generates while testing the template locally. A
+# template ships none: the generated project creates its own on install.
+templates/*/frontend/package-lock.json
+templates/*/frontend/pnpm-lock.yaml
+templates/*/frontend/yarn.lock
+templates/*/backend/package-lock.json
+templates/*/backend/pnpm-lock.yaml
+templates/*/backend/yarn.lock
