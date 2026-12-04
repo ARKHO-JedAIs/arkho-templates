@@ -49,6 +49,14 @@
       "description": "whatsapp-fullstack plus an AI agent configured from the web: roles and permissions (hidden developer role, admin, member, Entra ID users as member, per-permission realtime) and the Agente IA screen, a prompt manager on Amazon Bedrock Prompt Management (instructions, model, inference parameters, variables, drafts, versions with author, rollback, AWS console sync).",
       "path": "templates/whatsapp-agent-fullstack",
       "status": "available"
+    },
+    {
+      "name": "web-agent-fullstack",
+      "type": "project:fullstack",
+      "categories": ["web", "chat", "aws", "cdk", "serverless", "react", "appsync", "cognito", "bedrock", "prompt-management", "agentcore", "rbac"],
+      "description": "A web chat with an AI agent on AWS: signed-in users talk to the agent with text, images, files and voice notes, and can get voice answers. Serverless CDK backend plus a React frontend, with roles and permissions and a prompt manager on Bedrock Prompt Management. Generate both, or only one.",
+      "path": "templates/web-agent-fullstack",
+      "status": "available"
     }
   ]
 }
