@@ -155,6 +155,7 @@ replaces the text it already showed with `response.response`.
 | `MODEL_TEMPERATURE` | `0.2` | |
 | `AWS_REGION` | `us-east-1` | Bedrock, SSM, DynamoDB, Memory, AppSync region |
 | `AGENT_PROMPT_PARAMETER_NAME` | empty (defaults) | SSM String parameter with the admin settings |
+| `AGENT_GUARDRAIL_PARAMETER_NAME` | empty (by prompt) | SSM String parameter with the protection type (Agente IA > Guardrails) |
 | `AGENT_MEMORY_ID` | empty (no memory) | AgentCore Memory id |
 | `AGENT_MEMORY_MODE` | `conversation` when an id is set | `off`, `conversation`, `facts`, `facts_summaries` |
 | `AGENT_MEMORY_FACTS_NAMESPACE` | `/facts/{actorId}` | long-term facts namespace (facts modes) |
@@ -209,7 +210,31 @@ variable is set on the worker (`AGENT_RUNTIME` is `agentcore` or `lambda`):
   attempt), the answer is read as written. The voice settings (provider, reply modes) are
   unchanged.
 
-## Safety layers (no Bedrock Guardrail)
+## Protection types (Agente IA > Guardrails)
+
+The Guardrails tab picks how the agent is protected; the choice lives in the
+`agent-guardrails` parameter, which the agent re-reads every minute (no deploy):
+
+* **By prompt** (default, no extra cost): the safety layers below. The tab
+  switches the pre-filter's `prompt_injection`, `harassment_hate`, `sexual` and
+  `violence_threats` categories and adds the admin's own words (`custom_word`),
+  with an optional blocked message. `sexual_minors` and `self_harm` are never
+  switchable (`rules.ALWAYS_ON`), and the fixed prompt rules and the output
+  check always run.
+* **Guardrails AWS**: an Amazon Bedrock guardrail (`<prefix>-agent`, managed by
+  the `guardrails-admin` Lambda) applied to the model call through Strands
+  (`guardrail_id`, `guardrail_version`). Only a published version is used, and
+  while it is on the pre-filter keeps only what is never switchable plus the
+  empty/too-long checks. The model is built with `guardrail_latest_message` so
+  Bedrock judges only the newest message: a blocked message left in the history
+  would otherwise block every later turn. `guardrail_redact_input` also
+  replaces it in the history. A turn the guardrail changed logs
+  `"guardrail_intervened": true`.
+
+If the parameter is missing, unreadable, or names the guardrail without a
+published version, the agent falls back to the by-prompt rules.
+
+## Safety layers (by prompt)
 
 1. **Pre-filter** (`safety/prefilter.py`, rules in `safety/rules.py`): runs
    before the model, so a blocked message costs no tokens and never enters the
@@ -252,6 +277,18 @@ form: lowercase, no accents, `\b` at both ends, phrases over single words) or
 append a new `Category` with `action=BLOCK` or `SUPPORT`. Add the new attack
 and a few legitimate messages of the business to `test/agent/test_prefilter.py`
 and run the tests: they guard both false negatives and false positives.
+
+## Business API contract
+
+`call_business_api` sends the verified customer of the turn (the WhatsApp
+phone of the job payload, never model input) on every request as the header
+`X-Customer-Phone` and the query parameter `customer_phone`. The model cannot
+override them: the parameters `customer_phone`, `customer_id`, `customer`,
+`phone` and `wa_id` it supplies are dropped, and a path with `?`, `#`, `..`,
+or percent-encoded slashes or dots is refused. Redirects are not followed.
+The business API must enforce the scope: return only data of that customer
+and answer 403/404 for anything else, because the model chooses the path. On
+the web channel there is no customer identity, so neither is sent.
 
 ## Adding a business tool
 

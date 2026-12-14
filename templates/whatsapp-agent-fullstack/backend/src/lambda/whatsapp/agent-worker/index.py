@@ -446,16 +446,27 @@ RECORDED_OUTCOMES = {"answered": "answered", "handoff": "handoff", "blocked": "b
 def process(job: dict) -> str:
     """Answers one job and records the turn for the usage page; returns what happened."""
     turn = {"started": time.perf_counter(), "usage": None}
-    outcome = answer_job(job, turn)
+    # Nothing may escape: a raise would put the job back in its FIFO group, which
+    # blocks the customer's next messages until it is redelivered, with no reply.
+    try:
+        outcome = answer_job(job, turn)
+    except Exception:  # noqa: BLE001
+        logger.error("Unexpected error answering %s", job["phone"][-4:])
+        logger.error(format_exc())
+        fail(job)
+        outcome = "failed"
     recorded = RECORDED_OUTCOMES.get(outcome)
     if recorded:
-        usage.record(
-            usage.AGENT_TURN,
-            outcome=recorded,
-            model=os.environ.get("AGENT_MODEL_ID", ""),
-            duration_ms=int((time.perf_counter() - turn["started"]) * 1000),
-            **usage.tokens_of(turn["usage"]),
-        )
+        try:
+            usage.record(
+                usage.AGENT_TURN,
+                outcome=recorded,
+                model=os.environ.get("AGENT_MODEL_ID", ""),
+                duration_ms=int((time.perf_counter() - turn["started"]) * 1000),
+                **usage.tokens_of(turn["usage"]),
+            )
+        except Exception:  # noqa: BLE001
+            logger.error(format_exc())
     return outcome
 
 

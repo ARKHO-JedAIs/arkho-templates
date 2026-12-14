@@ -46,7 +46,11 @@ export class CognitoFactory extends Construct {
     const { envName, projectName } = params;
     const { emailMfa } = cognito;
     const appName = capitalizeFirstLetter(projectName);
-    const { account, region, partition } = Stack.of(this);
+    const entraIssuer = cognito.entraId.enabled ? (cognito.entraId.issuerUrl ?? '') : '';
+    // Entra sends no email_verified claim; only a single-tenant directory, whose
+    // emails the organization manages, is trusted to vouch for the address.
+    const trustedEmailProviders =
+      entraIssuer && !/\/(common|organizations|consumers)(\/|$)/.test(entraIssuer) ? ['EntraID'] : [];
 
     if (developerEmails.length > 0) {
       this.preTokenLambda = new LambdaConstruct(this, 'PreTokenLambda', {
@@ -56,20 +60,15 @@ export class CognitoFactory extends Construct {
         handler: 'index.handler',
         runtime: PYTHON_RUNTIME,
         timeout: Duration.seconds(5),
-        environment: { DEVELOPER_EMAILS: developerEmails.join(',') },
+        environment: {
+          DEVELOPER_EMAILS: developerEmails.join(','),
+          TRUSTED_EMAIL_PROVIDERS: trustedEmailProviders.join(','),
+        },
         logging: {
           logRetention: RetentionDays.ONE_MONTH,
           removalPolicy: params.isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
         },
       });
-      // The pool's ARN would make the pool and its own trigger depend on each
-      // other, so the grant names the pools of this account and region.
-      this.preTokenLambda.function.addToRolePolicy(
-        new iam.PolicyStatement({
-          actions: ['cognito-idp:AdminAddUserToGroup'],
-          resources: [`arn:${partition}:cognito-idp:${region}:${account}:userpool/*`],
-        })
-      );
     }
 
     this.cognitoConstruct = new CognitoConstruct(this, 'UserAuth', {
@@ -119,8 +118,8 @@ export class CognitoFactory extends Construct {
           adminUserPassword: false,
         },
         tokenValidity: {
-          accessToken: 1,
-          idToken: 1,
+          accessTokenMinutes: 15,
+          idTokenMinutes: 15,
           refreshToken: 30,
         },
         // Also bounds how long the emailed code stays valid.
@@ -155,6 +154,20 @@ export class CognitoFactory extends Construct {
         Component: 'UserAuth',
       },
     });
+
+    if (this.preTokenLambda) {
+      // A separate Policy, not addToRolePolicy: the function would then depend on
+      // a policy that names the pool, which itself depends on the function (its
+      // trigger). The Policy depends on the pool and the role, and nothing loops.
+      new iam.Policy(this, 'PreTokenAddToGroup', {
+        statements: [
+          new iam.PolicyStatement({
+            actions: ['cognito-idp:AdminAddUserToGroup'],
+            resources: [this.cognitoConstruct.userPoolArn],
+          }),
+        ],
+      }).attachToRole(this.preTokenLambda.function.role!);
+    }
   }
 
   public get userPoolId(): string {

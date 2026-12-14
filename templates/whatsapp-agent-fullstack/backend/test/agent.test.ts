@@ -142,6 +142,39 @@ describe('AgentFactory', () => {
       });
     });
 
+    it('serves the Guardrails tab and lets the agent read and apply the guardrail', () => {
+      const template = agentcore();
+      const parameter = Object.values(
+        template.findResources('AWS::SSM::Parameter', { Properties: { Name: `/${PREFIX}-agent-guardrails` } })
+      )[0] as any;
+      expect(JSON.parse(parameter.Properties.Value)).toEqual({ mode: 'prompt' });
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: `${PREFIX}-agent-guardrails-admin`,
+        Environment: {
+          Variables: Match.objectLike({
+            AGENT_GUARDRAIL_PARAMETER_NAME: Match.anyValue(),
+            AGENT_GUARDRAIL_NAME: `${PREFIX}-agent`,
+          }),
+        },
+      });
+      template.hasResourceProperties('AWS::ApiGateway::Resource', { PathPart: 'guardrails' });
+      template.hasResourceProperties('AWS::IAM::Policy', {
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Sid: 'ManageGuardrails',
+              Action: Match.arrayWith(['bedrock:CreateGuardrail', 'bedrock:CreateGuardrailVersion', 'bedrock:ApplyGuardrail']),
+            }),
+          ]),
+        },
+      });
+      template.hasResourceProperties('AWS::IAM::Policy', {
+        PolicyDocument: {
+          Statement: Match.arrayWith([Match.objectLike({ Sid: 'ApplyGuardrails', Action: 'bedrock:ApplyGuardrail' })]),
+        },
+      });
+    });
+
     it('omits the business line from the base prompt when there is no description', () => {
       expect(initialPrompt('acme', '').basePrompt).not.toContain('Sobre el negocio');
     });
@@ -180,7 +213,7 @@ describe('AgentFactory', () => {
       template.hasResourceProperties('AWS::SQS::Queue', {
         QueueName: `${PREFIX}-agent-jobs.fifo`,
         FifoQueue: true,
-        RedrivePolicy: { maxReceiveCount: 2, deadLetterTargetArn: Match.anyValue() },
+        RedrivePolicy: { maxReceiveCount: 3, deadLetterTargetArn: Match.anyValue() },
       });
       template.hasResourceProperties('AWS::SQS::Queue', { QueueName: `${PREFIX}-agent-jobs-dlq.fifo`, FifoQueue: true });
     });
@@ -350,6 +383,8 @@ describe('AgentFactory', () => {
       expect(all).toContain('polly:SynthesizeSpeech');
       expect(all).toContain('transcribe:StartTranscriptionJob');
       expect(all).toContain('transcription-job/wa-transcribe-*');
+      const start = JSON.parse(all).find((statement: any) => [statement.Action].flat().includes('transcribe:StartTranscriptionJob'));
+      expect(JSON.stringify(start.Resource)).toContain('transcription-job/wa-transcribe-*');
       expect(all).toContain('outbound/*');
     });
 

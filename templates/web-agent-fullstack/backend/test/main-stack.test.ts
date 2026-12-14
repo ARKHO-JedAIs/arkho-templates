@@ -202,6 +202,40 @@ describe('MainStack', () => {
     });
   });
 
+  it('limits the pre-token trigger to the stack own user pool and trusts a single-tenant Entra only', () => {
+    const template = templateWith({ developerEmails: ['dev@example.com'] });
+    const policies = Object.values(template.findResources('AWS::IAM::Policy')) as any[];
+    const grant = policies
+      .flatMap((policy) => policy.Properties.PolicyDocument.Statement)
+      .find((statement: any) => statement.Action === 'cognito-idp:AdminAddUserToGroup');
+    expect(JSON.stringify(grant.Resource)).toContain('Fn::GetAtt');
+    expect(JSON.stringify(grant.Resource)).not.toContain('userpool/*');
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: `${PREFIX}-pre-token`,
+      Environment: { Variables: { TRUSTED_EMAIL_PROVIDERS: '' } },
+    });
+  });
+
+  it('issues 15 minute access and id tokens and caches authorizer results for one minute', () => {
+    const template = getTemplate();
+    template.hasResourceProperties('AWS::Cognito::UserPoolClient', {
+      AccessTokenValidity: 15,
+      IdTokenValidity: 15,
+      TokenValidityUnits: Match.objectLike({ AccessToken: 'minutes', IdToken: 'minutes' }),
+    });
+    template.hasResourceProperties('AWS::ApiGateway::Authorizer', { AuthorizerResultTtlInSeconds: 60 });
+  });
+
+  it('gives every python Lambda explicit CORS origins instead of a wildcard', () => {
+    const template = getTemplate();
+    const functions = Object.values(template.findResources('AWS::Lambda::Function')) as any[];
+    const python = functions.filter((fn) => String(fn.Properties.Runtime).startsWith('python'));
+    expect(python.length).toBeGreaterThan(0);
+    for (const fn of python) {
+      expect(fn.Properties.Environment.Variables.CORS_ALLOWED_ORIGINS).toBe('http://localhost:5173');
+    }
+  });
+
   it('counts the usage days in USAGE_TIMEZONE, America/Santiago by default', () => {
     for (const name of ['usage-metrics']) {
       getTemplate().hasResourceProperties('AWS::Lambda::Function', {

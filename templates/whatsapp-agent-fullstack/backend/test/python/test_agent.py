@@ -397,11 +397,12 @@ class AgentWorkerTest(unittest.TestCase):
         self.assertEqual(agent_worker.handler(sqs_event({"text": "no phone"}), None), {"status": "processed"})
         self.mocks["invoke_agent"].assert_not_called()
 
-    def test_handler_retries_when_the_conversation_cannot_be_read(self):
+    def test_an_unexpected_error_outside_the_agent_hands_over_instead_of_stalling_the_queue(self):
         self.mocks["get_conversation"].side_effect = RuntimeError("DynamoDB down")
-        with self.assertRaises(RuntimeError):
-            agent_worker.handler(sqs_event(job()), None)
+        self.assertEqual(agent_worker.handler(sqs_event(job()), None), {"status": "processed"})
         self.mocks["invoke_agent"].assert_not_called()
+        self.mocks["send_text"].assert_not_called()
+        self.mocks["hand_to_person"].assert_called_once_with(PHONE, agent.AGENT_FAILED, agent.FAILED_NOTICE)
 
 
 class InvokeAgentTest(unittest.TestCase):

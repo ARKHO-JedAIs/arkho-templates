@@ -85,5 +85,20 @@ class AuthorizerGroupsTests(unittest.TestCase):
         self.assertEqual(policy["context"]["groups"], "admin,member")
 
 
+class AuthorizerLoggingTests(unittest.TestCase):
+    def test_the_bearer_token_is_never_logged(self):
+        module = load_module()
+        module.verify_token = mock.MagicMock(
+            side_effect=Exception("rejected")
+        )
+        secret = "Bearer eyJsecret.token.value"
+        with self.assertLogs(module.logger, level="INFO") as captured:
+            with self.assertRaises(Exception):
+                module.lambda_handler({**event(), "authorizationToken": secret}, None)
+        output = "\n".join(captured.output)
+        self.assertNotIn("eyJsecret", output)
+        self.assertIn("arn:aws:execute-api", output)
+
+
 if __name__ == "__main__":
     unittest.main()

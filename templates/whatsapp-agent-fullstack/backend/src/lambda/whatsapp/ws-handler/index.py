@@ -504,13 +504,27 @@ def handle_message(message: dict, origination_phone_number_id: str) -> None:
         forwarded=True if message.get("forwarded") else None,
         referral=message.get("referral"),
     )
-    conversation = store.touch_conversation(
-        saved,
-        name=message["name"],
-        opens_window=message["type"] not in NO_WINDOW_TYPES,
-        counts_unread=message["type"] in AUTO_REPLY_TYPES,
-    )
-    realtime.announce_message(realtime.MESSAGE_RECEIVED, media.exposed(saved), conversation)
+    # The message is stored, so a retry would skip it as a duplicate: nothing
+    # from here to the answer may raise, or the customer would never be answered.
+    try:
+        conversation = store.touch_conversation(
+            saved,
+            name=message["name"],
+            opens_window=message["type"] not in NO_WINDOW_TYPES,
+            counts_unread=message["type"] in AUTO_REPLY_TYPES,
+        )
+    except Exception:  # noqa: BLE001
+        logger.error("Could not update the conversation of %s", phone[-4:])
+        logger.error(format_exc())
+        try:
+            conversation = store.get_conversation(phone)
+        except Exception:  # noqa: BLE001
+            conversation = {}
+    try:
+        realtime.announce_message(realtime.MESSAGE_RECEIVED, media.exposed(saved), conversation)
+    except Exception:  # noqa: BLE001
+        logger.error("Could not announce the message of %s", phone[-4:])
+        logger.error(format_exc())
     if stored_media and stored_media.get("key"):
         try:
             after_media_stored(saved)

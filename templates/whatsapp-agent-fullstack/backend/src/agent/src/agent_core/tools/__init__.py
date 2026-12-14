@@ -26,7 +26,7 @@ def build_tools(config: RuntimeConfig, settings: AgentSettings, channel: str, ph
         handoff = HandoffTools(config, phone)
         tools.append(handoff.request_human_handoff)
     if config.business_api_url:
-        tools.append(BusinessApiTools(config.business_api_url).call_business_api)
+        tools.append(BusinessApiTools(config.business_api_url, customer=phone).call_business_api)
     interactive = None
     if channel == WHATSAPP and config.interactive_replies:
         interactive = InteractiveTools()

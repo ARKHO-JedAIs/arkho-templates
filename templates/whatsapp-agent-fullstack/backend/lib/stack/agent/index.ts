@@ -37,6 +37,7 @@ export const AGENT_LAMBDA_CMD = ['lambda_handler.handler'];
 
 const PROMPT_KEY = 'agentPrompt';
 const SETTINGS_KEY = 'agentSettings';
+const GUARDRAIL_KEY = 'agentGuardrails';
 const VOICE_KEY = 'voiceSettings';
 const DEFAULT_MEMORY_WINDOW_MINUTES = 60;
 const MODEL_MAX_TOKENS = 1024;
@@ -199,6 +200,15 @@ export class AgentFactory extends Construct {
           dataType: ssm.ParameterDataType.TEXT,
           description: 'AI agent: memory window, answer limit and Persona idle timeout, edited from the web',
         },
+        {
+          key: GUARDRAIL_KEY,
+          parameterName: `/${prefix}-agent-guardrails`,
+          simpleName: false,
+          // The seed only: the Guardrails tab edits it (protection type, pre-filter switches and the guardrail version in use).
+          stringValue: JSON.stringify({ mode: 'prompt' }),
+          dataType: ssm.ParameterDataType.TEXT,
+          description: 'AI agent: protection type and guardrail settings, edited from the web',
+        },
         ...(agent.voiceProvider === 'polly'
           ? [
               {
@@ -216,6 +226,7 @@ export class AgentFactory extends Construct {
     });
     const promptParameterName = this.promptParameter.getParameterName(PROMPT_KEY);
     const settingsParameterName = this.promptParameter.getParameterName(SETTINGS_KEY);
+    const guardrailParameterName = this.promptParameter.getParameterName(GUARDRAIL_KEY);
     const voiceOn = agent.voiceProvider === 'polly';
     const voiceParameterName = voiceOn ? this.promptParameter.getParameterName(VOICE_KEY) : '';
     const visionModelId = agent.visionModelId ?? '';
@@ -244,6 +255,7 @@ export class AgentFactory extends Construct {
       MODEL_TEMPERATURE: String(MODEL_TEMPERATURE),
       AGENT_MAX_TOOL_ITERATIONS: String(MAX_TOOL_ITERATIONS),
       AGENT_PROMPT_PARAMETER_NAME: promptParameterName,
+      AGENT_GUARDRAIL_PARAMETER_NAME: guardrailParameterName,
       AGENT_MEMORY_MODE: agent.memoryMode,
       ...(this.memory
         ? {
@@ -315,7 +327,15 @@ export class AgentFactory extends Construct {
     }
 
     this.grantAgent(agentRole, agent.modelId, whatsappFactory);
-    this.promptParameter.grantRead(agentRole, PROMPT_KEY);
+    this.promptParameter.grantRead(agentRole, PROMPT_KEY, GUARDRAIL_KEY);
+    // Applying a guardrail to the model call needs this on the guardrail, whichever version is in use.
+    agentRole.addToPrincipalPolicy(
+      new iam.PolicyStatement({
+        sid: 'ApplyGuardrails',
+        actions: ['bedrock:ApplyGuardrail'],
+        resources: [`arn:${Stack.of(this).partition}:bedrock:${Stack.of(this).region}:${Stack.of(this).account}:guardrail/*`],
+      })
+    );
     this.memory?.grantAgentUse(agentRole);
 
     this.jobsDeadLetterQueue = new sqs.Queue(this, 'JobsDeadLetterQueue', {
@@ -326,14 +346,17 @@ export class AgentFactory extends Construct {
     });
     // FIFO: one message group per phone keeps a customer's turns in order and
     // one at a time, and the WhatsApp message id deduplicates a redelivery.
-    // AWS recommends a visibility timeout of six times the function timeout.
+    // The worker catches its own errors, so a redelivery only follows a crash or a
+    // timeout; a short visibility timeout (3x the function timeout) keeps a stalled
+    // group from blocking the customer for 15 minutes, and the DLQ takes a job
+    // after three receives.
     this.jobsQueue = new sqs.Queue(this, 'JobsQueue', {
       queueName: `${prefix}-agent-jobs.fifo`,
       fifo: true,
-      visibilityTimeout: Duration.seconds(workerTimeoutSeconds * 6),
+      visibilityTimeout: Duration.seconds(workerTimeoutSeconds * 3),
       retentionPeriod: Duration.hours(24),
       enforceSSL: true,
-      deadLetterQueue: { queue: this.jobsDeadLetterQueue, maxReceiveCount: 2 },
+      deadLetterQueue: { queue: this.jobsDeadLetterQueue, maxReceiveCount: 3 },
     });
 
     const worker = whatsappFactory.addFunction(
@@ -432,6 +455,7 @@ export class AgentFactory extends Construct {
         promptParameter: this.promptParameter,
         promptKey: PROMPT_KEY,
         settingsKey: SETTINGS_KEY,
+        guardrailKey: GUARDRAIL_KEY,
         longTermMemoryMode: agent.memoryMode,
         rateLimitPerHour: agent.rateLimitPerHour,
         humanModeTimeoutMinutes: agent.humanModeTimeoutMinutes,
@@ -476,20 +500,19 @@ export class AgentFactory extends Construct {
    * Amazon Transcribe and reads answers aloud with Amazon Polly, and the Voz
    * screen API (voice-config) edits the settings in Parameter Store.
    *
-   * Polly and Transcribe have no resource-level permissions for these actions,
-   * so they are on `*`; reading and deleting a transcription job is scoped to
-   * the jobs this worker names (`wa-transcribe-*`).
+   * Polly SynthesizeSpeech has no resource-level permissions (only the optional
+   * lexicons), so it stays on `*`. Every Transcribe action is scoped to the
+   * jobs this worker names (`wa-transcribe-*`).
    */
   private addVoice(worker: lambda.Function, whatsappFactory: WhatsAppFactory, parameterName: string, prefix: string): void {
     const stack = Stack.of(this);
     const bucket = whatsappFactory.mediaBucket.bucket;
     this.promptParameter.grantRead(worker, VOICE_KEY);
     worker.addToRolePolicy(new iam.PolicyStatement({ sid: 'ReadAnswersAloud', actions: ['polly:SynthesizeSpeech'], resources: ['*'] }));
-    worker.addToRolePolicy(new iam.PolicyStatement({ sid: 'StartAudioTranscriptions', actions: ['transcribe:StartTranscriptionJob'], resources: ['*'] }));
     worker.addToRolePolicy(
       new iam.PolicyStatement({
-        sid: 'ReadAudioTranscriptions',
-        actions: ['transcribe:GetTranscriptionJob', 'transcribe:DeleteTranscriptionJob'],
+        sid: 'ManageAudioTranscriptions',
+        actions: ['transcribe:StartTranscriptionJob', 'transcribe:GetTranscriptionJob', 'transcribe:DeleteTranscriptionJob'],
         resources: [`arn:${stack.partition}:transcribe:${stack.region}:${stack.account}:transcription-job/${TRANSCRIBE_JOB_NAME_PREFIX}*`],
       })
     );

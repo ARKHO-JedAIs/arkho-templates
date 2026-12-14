@@ -212,11 +212,15 @@ export interface CognitoUserPoolClientConfig {
   };
 
   /**
-   * Token validity periods (in days)
+   * Token validity periods (in days). The access and id tokens also accept
+   * minutes (5 minimum in Cognito), which win over the days when both are set:
+   * a role removed from a user only reaches the token once it is refreshed.
    */
   tokenValidity?: {
     accessToken?: number;
     idToken?: number;
+    accessTokenMinutes?: number;
+    idTokenMinutes?: number;
     refreshToken?: number;
   };
 
@@ -622,6 +626,7 @@ export class CognitoConstruct extends Construct {
         attributeRequestMethod: OidcAttributeRequestMethod.GET,
         attributeMapping: {
           email: ProviderAttribute.other('email'),
+          emailVerified: ProviderAttribute.other('email_verified'),
           fullname: ProviderAttribute.other('name'),
           givenName: ProviderAttribute.other('given_name'),
           familyName: ProviderAttribute.other('family_name'),
@@ -643,6 +648,7 @@ export class CognitoConstruct extends Construct {
         scopes: google.scopes ?? ['openid', 'email', 'profile'],
         attributeMapping: {
           email: ProviderAttribute.GOOGLE_EMAIL,
+          emailVerified: ProviderAttribute.other('email_verified'),
           fullname: ProviderAttribute.GOOGLE_NAME,
           givenName: ProviderAttribute.GOOGLE_GIVEN_NAME,
           familyName: ProviderAttribute.GOOGLE_FAMILY_NAME,
@@ -684,12 +690,16 @@ export class CognitoConstruct extends Construct {
       supportedIdentityProviders,
       // Token validity configuration
       ...(userPoolClientConfig.tokenValidity && {
-        accessTokenValidity: userPoolClientConfig.tokenValidity.accessToken
-          ? Duration.days(userPoolClientConfig.tokenValidity.accessToken)
-          : undefined,
-        idTokenValidity: userPoolClientConfig.tokenValidity.idToken
-          ? Duration.days(userPoolClientConfig.tokenValidity.idToken)
-          : undefined,
+        accessTokenValidity: userPoolClientConfig.tokenValidity.accessTokenMinutes
+          ? Duration.minutes(userPoolClientConfig.tokenValidity.accessTokenMinutes)
+          : userPoolClientConfig.tokenValidity.accessToken
+            ? Duration.days(userPoolClientConfig.tokenValidity.accessToken)
+            : undefined,
+        idTokenValidity: userPoolClientConfig.tokenValidity.idTokenMinutes
+          ? Duration.minutes(userPoolClientConfig.tokenValidity.idTokenMinutes)
+          : userPoolClientConfig.tokenValidity.idToken
+            ? Duration.days(userPoolClientConfig.tokenValidity.idToken)
+            : undefined,
         refreshTokenValidity: userPoolClientConfig.tokenValidity.refreshToken
           ? Duration.days(userPoolClientConfig.tokenValidity.refreshToken)
           : undefined,

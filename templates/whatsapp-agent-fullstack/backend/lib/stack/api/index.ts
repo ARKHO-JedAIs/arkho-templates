@@ -2,10 +2,13 @@ import { Construct } from 'constructs';
 import { RestApiConstruct } from '../../construct/rest-api-construct';
 import { ParamsConfig } from '../shared/util/env-config';
 import { LambdaFactory } from '../lambda';
+import { DEFAULT_CORS_ORIGINS } from '../shared/util/cors';
 
 export interface ApiFactoryProps {
   params: ParamsConfig;
   lambdaFactory: LambdaFactory;
+  /** Browser origins the API answers CORS preflights for; unset keeps the construct's default. */
+  corsOrigins?: string[];
 }
 
 /**
@@ -21,16 +24,20 @@ export interface ApiFactoryProps {
  */
 export class ApiFactory extends Construct {
   public readonly restApi: RestApiConstruct;
+  /** The browser origins the API and the media bucket accept (never a wildcard). */
+  public readonly corsOrigins: string[];
 
   constructor(scope: Construct, id: string, props: ApiFactoryProps) {
     super(scope, id);
 
-    const { params, lambdaFactory } = props;
+    const { params, lambdaFactory, corsOrigins } = props;
+    this.corsOrigins = corsOrigins ?? DEFAULT_CORS_ORIGINS;
 
     this.restApi = new RestApiConstruct(this, 'RestApi', {
       params,
       authorizerType: 'lambda',
       authorizerFunction: lambdaFactory.authorizerLambda.function,
+      ...(corsOrigins && { corsConfig: { allowOrigins: corsOrigins } }),
     });
 
     // Anything no route matches answers with the standardized 404

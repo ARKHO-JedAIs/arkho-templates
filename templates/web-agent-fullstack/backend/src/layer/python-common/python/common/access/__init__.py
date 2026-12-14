@@ -15,8 +15,10 @@ A signed-in user with no role group has no access until an admin assigns one.
 A page id is any string matching PAGE_ID_PATTERN (the `menu` id a frontend
 section.tsx declares); MENUS only holds the labels of the known pages.
 
-Without ACCESS_TABLE_NAME, or when the table cannot be read, the defaults
-below apply: the same values the seed writes on the first deploy.
+Without ACCESS_TABLE_NAME the defaults below apply: the same values the seed
+writes on the first deploy. When the table cannot be read, a role keeps its
+last good permissions, and a role never read grants nothing (fail closed:
+an outage must not hand the admin defaults to a role an editor had narrowed).
 """
 import os
 import re
@@ -88,6 +90,7 @@ def register_menu(menu_id: str, label: str, roles=(ADMIN,)) -> None:
 
 
 CACHE_SECONDS = 60
+RETRY_SECONDS = 10
 _cache: dict[str, tuple[float, dict]] = {}
 _custom_roles_cache: list[tuple[float, list[dict]]] = []
 _layout_cache: list[tuple[float, dict | None]] = []
@@ -129,16 +132,19 @@ def role_permissions(role: str) -> dict:
         return cached[1]
     default = DEFAULT_PERMISSIONS.get(role, {"menu": [], "actions": []})
     permissions = default
+    cached_at = time.monotonic()
     table = _access_table()
     if table is not None:
         try:
             item = table.get_item(Key={"PK": f"ROLE#{role}", "SK": "PERMS"}).get("Item")
             if item:
                 permissions = {"menu": list(item.get("menu") or []), "actions": list(item.get("actions") or [])}
-        except Exception:  # noqa: BLE001 - an unreadable table falls back to the defaults
-            permissions = default
+        except Exception:  # noqa: BLE001 - an unreadable table keeps the last good value, or denies
+            # Retry soon instead of waiting a whole CACHE_SECONDS.
+            cached_at = time.monotonic() - (CACHE_SECONDS - RETRY_SECONDS)
+            permissions = cached[1] if cached else {"menu": [], "actions": []}
     permissions = {"menu": _clean_pages(permissions["menu"]), "actions": _clean(permissions["actions"], ACTIONS)}
-    _cache[role] = (time.monotonic(), permissions)
+    _cache[role] = (cached_at, permissions)
     return permissions
 
 

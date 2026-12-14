@@ -1,4 +1,4 @@
-"""Security in code, no Bedrock Guardrail: five layers.
+"""Security in code, the "by prompt" protection type: five layers.
 
 1. ``prefilter`` - keyword rules before the model (``rules.py`` is the data).
 2. Fixed prompt rules - ``agent_core.prompt.FIXED_RULES``, placed after the
@@ -13,6 +13,7 @@ from .output_check import CANARY, OUTPUT_LEAK, OutputChecker
 from .prefilter import (
     ALLOW,
     BLOCKED,
+    CUSTOM_WORD,
     EMPTY_INPUT,
     GREETING,
     INPUT_TOO_LONG,
@@ -27,6 +28,7 @@ __all__ = [
     "ALLOW",
     "BLOCKED",
     "CANARY",
+    "CUSTOM_WORD",
     "EMPTY_INPUT",
     "GREETING",
     "INPUT_TOO_LONG",

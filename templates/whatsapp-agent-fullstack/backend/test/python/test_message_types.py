@@ -324,6 +324,27 @@ class StoreReactionTest(unittest.TestCase):
         self.assertEqual(item["payload"]["latitude"], Decimal("-33.4372"))
         self.assertIsInstance(item["payload"]["longitude"], Decimal)
 
+    @staticmethod
+    def client_error(code):
+        error = store.ClientError(code)
+        error.response = {"Error": {"Code": code}}
+        return error
+
+    def test_save_message_never_overwrites_one_of_the_same_millisecond(self):
+        taken = self.client_error("ConditionalCheckFailedException")
+        self.table.put_item.side_effect = [taken, taken, None]
+        with mock.patch.object(store, "now_iso", return_value="2026-01-01T10:00:00.000+00:00"):
+            item = store.save_message(PHONE, store.INBOUND, "text", "hi")
+        self.assertEqual(item["date"], "2026-01-01T10:00:00.002+00:00")
+        self.assertEqual(self.table.put_item.call_count, 3)
+        self.assertIn("attribute_not_exists", self.table.put_item.call_args.kwargs["ConditionExpression"])
+
+    def test_save_message_does_not_hide_other_errors(self):
+        self.table.put_item.side_effect = self.client_error("ProvisionedThroughputExceededException")
+        with self.assertRaises(store.ClientError):
+            store.save_message(PHONE, store.INBOUND, "text", "hi")
+        self.assertEqual(self.table.put_item.call_count, 1)
+
 
 class FakeS3:
     def __init__(self, keys: dict[str, int] | None = None, head: dict | None = None):
@@ -347,7 +368,7 @@ class FakeS3:
         return self.head
 
     def generate_presigned_url(self, operation, Params, ExpiresIn):
-        return f"https://signed/{operation}/{Params['Key']}?ttl={ExpiresIn}&ct={Params.get('ContentType', '')}"
+        return f"https://signed/{operation}/{Params['Key']}?ttl={ExpiresIn}&ct={Params.get('ContentType', '')}&cl={Params.get('ContentLength', '')}"
 
 
 class MediaModuleTest(unittest.TestCase):
@@ -446,6 +467,7 @@ class UploadUrlTest(unittest.TestCase):
         data = response_body(response)["data"]
         self.assertRegex(data["key"], r"^outbound/[0-9a-f-]{36}\.pdf$")
         self.assertIn("ct=application/pdf", data["upload_url"])
+        self.assertIn("cl=2048", data["upload_url"])
         self.assertEqual(data["headers"], {"Content-Type": "application/pdf"})
         self.assertEqual(data["type"], "document")
 

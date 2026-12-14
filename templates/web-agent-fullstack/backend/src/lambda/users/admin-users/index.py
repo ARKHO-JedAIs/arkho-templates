@@ -17,6 +17,9 @@ With the access-control table (ACCESS_TABLE_NAME, common.access):
 - a caller only assigns the roles common.access.assignable_roles gives them:
   a developer every role, an admin admin and the ones made from the web;
 - only a developer sees, edits, disables, resets or deletes a developer;
+- nobody gives, or touches the account of someone holding, a permission they
+  lack themselves (a role is assignable and a user manageable only when every
+  permission of it is also held by the caller; a developer holds them all);
 - a user whose roles change is signed out everywhere, so their next sign-in
   carries the new roles.
 Without it, only members of ADMIN_GROUP may call it (any signed-in user when
@@ -104,11 +107,27 @@ def role_groups() -> dict[str, str]:
     return groups
 
 
+def permission_set(roles) -> set[str]:
+    permissions = access.permissions_for(list(roles))
+    return set(permissions["menu"]) | set(permissions["actions"])
+
+
+def covers(event: dict, roles) -> bool:
+    """Whether the caller holds every permission of `roles` (a developer holds them all)."""
+    groups = caller(event)["groups"]
+    if access.is_developer(groups):
+        return True
+    return permission_set(roles) <= permission_set(access.roles_of(groups))
+
+
 def assignable(event: dict) -> list[str]:
-    """The roles the caller may give or take away."""
+    """The roles the caller may give or take away: never one holding a permission the caller lacks."""
     if access_enabled():
         known = role_groups()
-        return [role for role in access.assignable_roles(caller(event)["groups"]) if role in known]
+        return [
+            role for role in access.assignable_roles(caller(event)["groups"])
+            if role in known and covers(event, [role])
+        ]
     return ["admin"]
 
 
@@ -131,9 +150,14 @@ def roles_of(event: dict, body: dict) -> list[str] | None:
 
 
 def protect(event: dict, username: str) -> None:
-    """Only a developer may touch a developer's account."""
-    if access_enabled() and not caller_is_developer(event) and "developer" in user_roles(username):
+    """Only a developer may touch a developer's account, and nobody an account holding permissions they lack."""
+    if not access_enabled() or caller_is_developer(event):
+        return
+    roles = user_roles(username)
+    if "developer" in roles:
         raise ApiError(403, "FORBIDDEN", "Only a developer can manage this account")
+    if not covers(event, roles):
+        raise ApiError(403, "PERMISSION_NOT_HELD", "You cannot manage an account with permissions you do not have")
 
 
 def attributes(user: dict) -> dict:
@@ -234,6 +258,7 @@ def create_user(event: dict, body: dict) -> dict:
     name = str(body.get("name") or "").strip()
     if name:
         attrs.append({"Name": "name", "Value": name})
+    roles = roles_of(event, body) or []
     try:
         # Cognito emails the temporary password; the user sets their own at first sign-in.
         created = cognito.admin_create_user(
@@ -244,7 +269,6 @@ def create_user(event: dict, body: dict) -> dict:
         )["User"]
     except cognito.exceptions.UsernameExistsException as error:
         raise ApiError(409, "USER_EXISTS", "A user with that email already exists") from error
-    roles = roles_of(event, body) or []
     set_roles(created["Username"], roles, assignable(event))
     return to_user(created)
 

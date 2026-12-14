@@ -123,10 +123,19 @@ class AccessTest(unittest.TestCase):
         self.table.return_value = FakeTable(fail=True)
         self.assertIsNone(access.menu_layout())
 
-    def test_an_unreadable_table_falls_back_to_the_defaults(self):
+    def test_an_unreadable_table_denies_a_role_never_read(self):
+        self.table.return_value = FakeTable(fail=True)
+        self.assertFalse(access.has(["admin"], "users.manage"))
+        self.assertFalse(access.has(["supervisor"], "users.manage"))
+        self.assertTrue(access.has(["developer"], "users.manage"))
+
+    def test_an_unreadable_table_serves_the_last_good_permissions(self):
+        self.table.return_value = FakeTable({"ROLE#admin": {"menu": ["users"], "actions": ["users.manage"]}})
+        self.assertTrue(access.has(["admin"], "users.manage"))
+        access._cache["admin"] = (access._cache["admin"][0] - access.CACHE_SECONDS - 1, access._cache["admin"][1])
         self.table.return_value = FakeTable(fail=True)
         self.assertTrue(access.has(["admin"], "users.manage"))
-        self.assertFalse(access.has(["supervisor"], "users.manage"))
+        self.assertFalse(access.has(["admin"], "templates.manage"))
 
     def test_a_custom_role_gets_what_the_table_gives_it(self):
         self.table.return_value = FakeTable({"ROLE#supervisor": {"menu": ["whatsapp"], "actions": ["whatsapp.reply"]}})
@@ -230,6 +239,45 @@ class AdminUsersRolesTest(unittest.TestCase):
         self.cognito.admin_user_global_sign_out.assert_called_once()
 
 
+    def test_admin_cannot_assign_a_role_holding_a_permission_it_lacks(self):
+        # "ops" holds agent.model, which the admin role does not.
+        table = FakeTable({"ROLE#ops": {"menu": ["users"], "actions": ["agent.model"]}})
+        table.scan = lambda **kwargs: {"Items": [{"PK": "ROLE#ops", "SK": "META", "name": "Ops"}]}
+        with mock.patch.object(access, "_access_table", return_value=table):
+            offered = [role["id"] for role in users_support.data(self.call("GET", "/admin/roles"))]
+            self.assertNotIn("ops", offered)
+            response = self.call("PATCH", "/admin/users/{username}", "ana@x", {"roles": ["ops"]})
+            self.assertEqual(response["statusCode"], 403)
+            created = self.call("POST", "/admin/users", body={"email": "new@x", "roles": ["ops"]})
+            self.assertEqual(created["statusCode"], 403)
+            offered = [role["id"] for role in users_support.data(self.call("GET", "/admin/roles", groups="developer"))]
+            self.assertIn("ops", offered)
+        self.cognito.admin_add_user_to_group.assert_not_called()
+        self.cognito.admin_create_user.assert_not_called()
+
+    def test_a_limited_user_manager_cannot_touch_an_admin(self):
+        # users.assign_roles + users.manage only: every permission of admin is not held.
+        table = FakeTable({"ROLE#hr": {"menu": [], "actions": ["users.manage", "users.assign_roles"]}})
+        with mock.patch.object(access, "_access_table", return_value=table):
+            offered = [role["id"] for role in users_support.data(self.call("GET", "/admin/roles", groups="hr"))]
+            self.assertNotIn("admin", offered)
+            for method, resource, body in (
+                ("PATCH", "/admin/users/{username}", {"email": "evil@x.com"}),
+                ("PATCH", "/admin/users/{username}", {"roles": []}),
+                ("DELETE", "/admin/users/{username}", None),
+                ("PATCH", "/admin/users/{username}/status", {"enabled": False}),
+                ("POST", "/admin/users/{username}/password", None),
+            ):
+                self.assertEqual(self.call(method, resource, "boss@x", body, groups="hr")["statusCode"], 403, method + resource)
+            self.assertEqual(self.call("PATCH", "/admin/users/{username}", "boss@x", {"roles": ["admin"]}, groups="hr")["statusCode"], 403)
+        self.cognito.admin_set_user_password.assert_not_called()
+        self.cognito.admin_update_user_attributes.assert_not_called()
+        self.cognito.admin_delete_user.assert_not_called()
+
+    def test_admin_still_manages_admins_and_a_developer_everyone(self):
+        self.assertEqual(self.call("PATCH", "/admin/users/{username}", "boss@x", {"name": "Boss"})["statusCode"], 204)
+        self.assertEqual(self.call("POST", "/admin/users/{username}/password", "boss@x", groups="developer")["statusCode"], 200)
+
     def test_a_role_created_moments_ago_can_be_assigned_despite_the_cache(self):
         self.assertEqual(access.custom_roles(), [])
         table = mock.MagicMock()
@@ -251,16 +299,33 @@ class PreTokenTest(unittest.TestCase):
             self.module = load(
                 ROOT / "src" / "lambda" / "access" / "pre-token" / "index.py",
                 "pre_token",
-                {"DEVELOPER_EMAILS": "dev@x.com, Boss@x.com"},
+                {"DEVELOPER_EMAILS": "dev@x.com, Boss@x.com", "TRUSTED_EMAIL_PROVIDERS": "EntraID"},
             )
 
-    def event(self, email, groups):
+    def event(self, email, groups, verified="true", username="EntraID_abc"):
+        attributes = {"email": email}
+        if verified is not None:
+            attributes["email_verified"] = verified
         return {
             "userPoolId": "pool",
-            "userName": "EntraID_abc",
-            "request": {"userAttributes": {"email": email}, "groupConfiguration": {"groupsToOverride": groups}},
+            "userName": username,
+            "request": {"userAttributes": attributes, "groupConfiguration": {"groupsToOverride": groups}},
             "response": {},
         }
+
+    def test_an_unverified_developer_email_gets_no_role(self):
+        for verified in ("false", None):
+            result = self.module.handler(self.event("dev@x.com", [], verified, "Google_123"), None)
+            self.assertEqual(result["response"], {})
+        self.cognito.admin_add_user_to_group.assert_not_called()
+
+    def test_a_trusted_provider_counts_even_without_the_claim(self):
+        result = self.module.handler(self.event("dev@x.com", [], None, "EntraID_abc"), None)
+        self.assertIn("developer", result["response"]["claimsOverrideDetails"]["groupOverrideDetails"]["groupsToOverride"])
+
+    def test_a_native_user_created_by_an_admin_is_verified(self):
+        result = self.module.handler(self.event("dev@x.com", [], "true", "dev@x.com"), None)
+        self.assertIn("developer", result["response"]["claimsOverrideDetails"]["groupOverrideDetails"]["groupsToOverride"])
 
     def test_a_developer_email_without_the_group_joins_it_in_this_token(self):
         result = self.module.handler(self.event("DEV@x.com", ["us-east-1_pool_EntraID"]), None)

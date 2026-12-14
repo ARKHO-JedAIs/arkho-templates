@@ -56,6 +56,7 @@ SEARCH_MAX_PAGES = 20
 SERVICE_WINDOW = timedelta(hours=24)
 
 MESSAGES_PAGE_SIZE = 50
+SAVE_ATTEMPTS = 20
 
 # Index names and the constant partition of the inbox index (WhatsAppFactory).
 INBOX_INDEX = "by-recent"
@@ -316,8 +317,23 @@ def save_message(phone: str, direction: str, message_type: str, text: str = "", 
     if text:
         item["message"] = text
     item.update({key: to_dynamo(value) for key, value in extra.items() if value not in (None, "")})
-    table.put_item(Item=item)
-    return item
+    # The sort key is the timestamp, which readers parse as an ISO date: on a
+    # collision (same millisecond) this message moves 1 ms forward instead of
+    # getting a suffix, and never overwrites the other one.
+    for _ in range(SAVE_ATTEMPTS):
+        try:
+            table.put_item(
+                Item=item,
+                ConditionExpression="attribute_not_exists(#date)",
+                ExpressionAttributeNames={"#date": "date"},
+            )
+            return item
+        except ClientError as error:
+            if (getattr(error, "response", None) or {}).get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+                raise
+            moment = datetime.fromisoformat(item["date"]) + timedelta(milliseconds=1)
+            item["date"] = moment.isoformat(timespec="milliseconds")
+    raise RuntimeError("Could not find a free timestamp for the message")
 
 
 def list_messages(phone: str, before: str | None = None) -> list[dict]:

@@ -14,7 +14,7 @@ def handler(event, context):
 
     A presigned PUT for one file to send: the browser uploads it straight to
     the media bucket (``outbound/<uuid>.<ext>``, with exactly that
-    Content-Type) and then sends ``{phone, media: {key, mimeType, ...}}`` to
+    Content-Type and exactly ``size`` bytes) and then sends ``{phone, media: {key, mimeType, ...}}`` to
     POST /whatsapp/messages, the key as a template header to POST
     /whatsapp/templates/send, or a template header sample to POST
     /whatsapp/templates/media (no ``phone`` then). Type and size follow
@@ -41,7 +41,7 @@ def handler(event, context):
 
     key = media.new_outbound_key(mime_type)
     try:
-        url = media.presign_upload(key, mime_type)
+        url = media.presign_upload(key, mime_type, size)
     except config.ConfigurationError as error:
         return create_error_response(str(error), 409, "NOT_CONFIGURED")
     except Exception:  # noqa: BLE001

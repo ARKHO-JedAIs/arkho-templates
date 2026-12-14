@@ -320,7 +320,7 @@ export class WhatsAppFactory extends Construct {
         cors: [
           {
             allowedMethods: [s3.HttpMethods.PUT, s3.HttpMethods.GET, s3.HttpMethods.HEAD],
-            allowedOrigins: ['*'],
+            allowedOrigins: apiFactory.corsOrigins,
             allowedHeaders: ['*'],
             maxAge: 3000,
           },

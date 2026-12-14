@@ -140,6 +140,13 @@ class WsHandlerTest(unittest.TestCase):
         with self.assertRaises(ws_handler.NotificationFailed):
             ws_handler.handler(sns_event(text_message()), None)
 
+    def test_a_failed_touch_or_announce_still_answers_the_customer(self):
+        self.mocks["auto_reply_message"].return_value = "Gracias"
+        self.mocks["touch_conversation"].side_effect = [RuntimeError("DynamoDB"), {}]
+        self.mocks["announce_message"].side_effect = [RuntimeError("AppSync"), None]
+        self.assertEqual(ws_handler.handler(sns_event(text_message()), None), {"status": "processed"})
+        self.mocks["send_text"].assert_called_once_with("56911111111", "Gracias", "arn:phone")
+
     def test_a_failed_auto_reply_does_not_fail_the_invocation(self):
         self.mocks["auto_reply_message"].return_value = "Gracias"
         self.mocks["send_text"].side_effect = RuntimeError("throttled")

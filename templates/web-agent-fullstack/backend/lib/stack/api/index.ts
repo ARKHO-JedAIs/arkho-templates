@@ -6,6 +6,8 @@ import { LambdaFactory } from '../lambda';
 export interface ApiFactoryProps {
   params: ParamsConfig;
   lambdaFactory: LambdaFactory;
+  /** Browser origins the API answers CORS preflights for; unset keeps the construct's default. */
+  corsOrigins?: string[];
 }
 
 /**
@@ -25,12 +27,13 @@ export class ApiFactory extends Construct {
   constructor(scope: Construct, id: string, props: ApiFactoryProps) {
     super(scope, id);
 
-    const { params, lambdaFactory } = props;
+    const { params, lambdaFactory, corsOrigins } = props;
 
     this.restApi = new RestApiConstruct(this, 'RestApi', {
       params,
       authorizerType: 'lambda',
       authorizerFunction: lambdaFactory.authorizerLambda.function,
+      ...(corsOrigins && { corsConfig: { allowOrigins: corsOrigins } }),
     });
 
     // Anything no route matches answers with the standardized 404

@@ -195,6 +195,17 @@ append a new `Category` with `action=BLOCK` or `SUPPORT`. Add the new attack
 and a few legitimate messages of the business to `test/agent/test_prefilter.py`
 and run the tests: they guard both false negatives and false positives.
 
+## Business API contract
+
+`call_business_api` refuses paths with `?`, `#`, `..` or percent-encoded
+slashes or dots, drops the model-supplied parameters that name a customer
+(`customer_phone`, `customer_id`, `customer`, `phone`, `wa_id`) and does not
+follow redirects. The web channel has no verified customer identity, so none
+is sent: the business API must not trust the model's path for access control.
+If your web users have an identity, pass it to `BusinessApiTools(url, customer=...)`
+from `build_tools` (the tool then sends it as `X-Customer-Phone` and
+`customer_phone`).
+
 ## Adding a business tool
 
 `tools/business_api.py` (`call_business_api`, GET only, relative paths, 10 s

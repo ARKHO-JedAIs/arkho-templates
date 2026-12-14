@@ -253,6 +253,9 @@ GREETINGS: frozenset[str] = frozenset(
     }
 )
 
+# Child safety and self-harm are never switched off from the web.
+ALWAYS_ON: frozenset[str] = frozenset({"sexual_minors", "self_harm"})
+
 # Categories that count as an abuse attempt for the repeat-offender counter
 # kept by the caller. ``self_harm`` is a person who needs help, not an offense.
 OFFENSE_CATEGORIES: frozenset[str] = frozenset(

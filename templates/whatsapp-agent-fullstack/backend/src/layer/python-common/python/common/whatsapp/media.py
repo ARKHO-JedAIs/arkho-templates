@@ -207,11 +207,16 @@ def upload_outbound(body: bytes, mime_type: str) -> str:
     return key
 
 
-def presign_upload(key: str, mime_type: str) -> str:
-    """A PUT URL bound to ``key`` and its Content-Type (a different one is refused)."""
+def presign_upload(key: str, mime_type: str, size: int) -> str:
+    """A PUT URL bound to ``key``, its Content-Type and its exact size.
+
+    ContentLength is a signed header: S3 refuses a body of another length, so
+    the limits checked by ``validate_outbound`` cannot be bypassed. Browsers
+    send the Content-Length of the file by themselves.
+    """
     return s3.generate_presigned_url(
         "put_object",
-        Params={"Bucket": _bucket(), "Key": key, "ContentType": base_mime(mime_type)},
+        Params={"Bucket": _bucket(), "Key": key, "ContentType": base_mime(mime_type), "ContentLength": size},
         ExpiresIn=UPLOAD_URL_TTL_SECONDS,
     )
 
