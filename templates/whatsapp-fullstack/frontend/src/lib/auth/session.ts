@@ -11,8 +11,19 @@ export type { AuthUser, SignInResult, SsoProvider };
  * src/ imports `aws-amplify` or a provider directly, which is what makes the
  * mock/Cognito swap a one-line env change instead of a refactor.
  */
+const mockRequested = import.meta.env.VITE_AUTH_PROVIDER === 'mock';
+
+/**
+ * Mock sign-in accepts any credentials, so a production build never honours it:
+ * it falls back to Cognito and `initializeAuth()` reports the misconfiguration.
+ */
+const mockRefused = mockRequested && import.meta.env.PROD;
+
+export const MOCK_IN_PRODUCTION_MESSAGE =
+  'Esta compilación de producción tiene VITE_AUTH_PROVIDER=mock, que acepta cualquier credencial. Usa cognito y define las variables de Cognito.';
+
 export const authProviderName: 'cognito' | 'mock' =
-  import.meta.env.VITE_AUTH_PROVIDER === 'mock' ? 'mock' : 'cognito';
+  mockRequested && !mockRefused ? 'mock' : 'cognito';
 
 export const isMockAuth = authProviderName === 'mock';
 
@@ -31,7 +42,8 @@ export const ssoProviders: SsoProvider[] = parseSsoProviders(
  * so a Cognito build with missing config is reported as a config error rather
  * than crashing on the first auth call.
  */
-export function initializeAuth(): { ok: true } | { ok: false; missing: string[] } {
+export function initializeAuth(): { ok: true } | { ok: false; missing: string[]; reason?: string } {
+  if (mockRefused) return { ok: false, missing: [], reason: MOCK_IN_PRODUCTION_MESSAGE };
   if (isMockAuth) return { ok: true };
 
   const userPoolId = import.meta.env.VITE_COGNITO_USER_POOL_ID;

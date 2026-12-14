@@ -84,6 +84,9 @@ export function useConversation(phone: string | null) {
   useEffect(() => {
     setMessages([]);
     setCanLoadOlder(false);
+    // Another conversation starts clean: its errors are not the previous one's.
+    setError(null);
+    setAuthError(false);
     if (!phone) return;
     void load();
     setLive(hasRealtime() ? 'connecting' : 'offline');

@@ -164,8 +164,8 @@ parameters:
     description: "Seeds the agent's base prompt (what it may talk about). Editable later in Parameter Store without a deploy."
     when: "components != 'frontend' && agent_runtime != 'none'"
     default: ""
-    pattern: "^[^\"\\\\]{0,500}$"
-    patternHint: "up to 500 characters, without double quotes or backslashes"
+    pattern: "^[^\"\\\\\\r\\n]{0,500}$"
+    patternHint: "up to 500 characters on one line, without double quotes or backslashes"
 
   - name: agent_memory
     type: choice
@@ -326,8 +326,8 @@ parameters:
     description: "Must be a verified identity in Amazon SES, in the same region, e.g. no-reply@example.com."
     when: "components != 'frontend' && login_otp"
     default: ""
-    pattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
-    patternHint: "an email address, e.g. no-reply@example.com"
+    pattern: "^[^@\\s\"'\\\\$#]+@[^@\\s\"'\\\\$#]+\\.[^@\\s\"'\\\\$#]+$"
+    patternHint: "an email address without quotes, backslashes, $ or #, e.g. no-reply@example.com"
 
   # Shared by both sides: the frontend gates its admin screens with the group
   # and the backend requires it on the WhatsApp API and realtime channel.
@@ -367,6 +367,8 @@ parameters:
     description: "Backend output RestApiUrl. Leave empty until the backend is deployed; then set it in frontend/.env."
     when: "components != 'backend'"
     default: ""
+    pattern: "^(https://[^\\s\"'\\\\$#`]*)?$"
+    patternHint: "an https URL with no spaces, quotes or $ (or empty), e.g. https://abc123.execute-api.us-east-1.amazonaws.com/dev"
 
   - name: appsync_url
     type: string
@@ -375,6 +377,8 @@ parameters:
     description: "Backend output WhatsAppEventsGraphqlUrl, for live updates. Can be left empty."
     when: "components != 'backend'"
     default: ""
+    pattern: "^(https://[^\\s\"'\\\\$#`]*)?$"
+    patternHint: "an https URL with no spaces, quotes or $ (or empty), e.g. https://abc123.execute-api.us-east-1.amazonaws.com/dev"
 
 templating:
   engine: token

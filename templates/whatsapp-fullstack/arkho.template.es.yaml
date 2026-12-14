@@ -93,7 +93,7 @@ parameters:
   agent_business_description:
     prompt: "¿Qué hace el negocio, en una o dos frases?"
     description: "Base del prompt del agente (de qué puede hablar). Se puede editar después en Parameter Store sin desplegar."
-    patternHint: "hasta 500 caracteres, sin comillas dobles ni barras invertidas"
+    patternHint: "hasta 500 caracteres en una sola línea, sin comillas dobles ni barras invertidas"
 
   agent_memory:
     prompt: "¿Qué debe recordar el agente?"
@@ -182,7 +182,7 @@ parameters:
   ses_from_email:
     prompt: "¿Correo que envía los códigos 2FA?"
     description: "Debe ser una identidad verificada en Amazon SES, en la misma región, p. ej. no-reply@example.com."
-    patternHint: "una dirección de correo, p. ej. no-reply@example.com"
+    patternHint: "una dirección de correo sin comillas, barras invertidas, $ ni #, p. ej. no-reply@example.com"
 
   use_roles:
     prompt: "¿Habrá administradores y usuarios normales?"
@@ -200,10 +200,12 @@ parameters:
   api_base_url:
     prompt: "¿URL de la API del backend?"
     description: "Output RestApiUrl del backend. Déjalo vacío hasta desplegar el backend; después complétalo en frontend/.env."
+    patternHint: "una URL https sin espacios, comillas ni $ (o vacía), p. ej. https://abc123.execute-api.us-east-1.amazonaws.com/dev"
 
   appsync_url:
     prompt: "¿URL de tiempo real (AppSync)?"
     description: "Output WhatsAppEventsGraphqlUrl del backend, para las actualizaciones en vivo. Puede quedar vacío."
+    patternHint: "una URL https sin espacios, comillas ni $ (o vacía), p. ej. https://abc123.execute-api.us-east-1.amazonaws.com/dev"
 
 nextSteps:
   - "# Abre la carpeta del proyecto generado; README.md tiene la guía completa, incluido cómo conectar un número de WhatsApp"

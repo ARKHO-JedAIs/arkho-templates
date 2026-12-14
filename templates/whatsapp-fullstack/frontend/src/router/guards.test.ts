@@ -8,6 +8,7 @@ vi.mock('@/lib/auth/session', () => ({
   signOut: vi.fn(),
 }));
 
+const { getCurrentUser } = await import('@/lib/auth/session');
 const { default: useAuthStore } = await import('@/lib/stores/useAuthStore');
 const { requireAdmin, requireAuth } = await import('@/router/guards');
 
@@ -17,7 +18,7 @@ const member: AuthUser = { username: 'bob', groups: ['member'] };
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
-  useAuthStore.setState({ user: null, loading: false });
+  useAuthStore.setState({ user: null, loading: false, verified: true });
 });
 
 describe('requireAuth', () => {
@@ -28,6 +29,29 @@ describe('requireAuth', () => {
   it('resolves with the user when there is a session', async () => {
     useAuthStore.setState({ user: admin });
     await expect(requireAuth()).resolves.toEqual({ user: admin });
+  });
+});
+
+describe('requireAuth session verification', () => {
+  // A restored user comes from localStorage, which anyone can edit: it is only
+  // trusted once the provider confirmed it during this page load.
+  it('revalidates a persisted user that was not verified this load', async () => {
+    useAuthStore.setState({ user: { username: 'eve', groups: ['developer'] }, verified: false });
+    vi.mocked(getCurrentUser).mockResolvedValue(null);
+    await expect(requireAuth()).rejects.toSatisfy(isRedirect);
+    expect(getCurrentUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('replaces a tampered user with the one the provider reports', async () => {
+    useAuthStore.setState({ user: { username: 'bob', groups: ['developer'] }, verified: false });
+    vi.mocked(getCurrentUser).mockResolvedValue(member);
+    await expect(requireAuth()).resolves.toEqual({ user: { ...member, groups: ['member'] } });
+  });
+
+  it('does not hit the provider again once verified', async () => {
+    useAuthStore.setState({ user: member, verified: true });
+    await requireAuth();
+    expect(getCurrentUser).not.toHaveBeenCalled();
   });
 });
 

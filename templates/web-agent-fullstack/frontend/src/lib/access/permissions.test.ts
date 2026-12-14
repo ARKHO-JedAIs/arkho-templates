@@ -68,6 +68,14 @@ describe('isSectionAllowed', () => {
     ).toBe(false);
   });
 
+  it('fails closed on a page the roles govern when the permissions are unavailable', () => {
+    expect(isSectionAllowed({ menu: 'reportes' }, null, flags)).toBe(false);
+    expect(isSectionAllowed({ menu: 'reportes' }, null, { ...flags, isAdmin: true })).toBe(false);
+    expect(isSectionAllowed({ menu: 'reportes' }, null, { ...flags, isDeveloper: true })).toBe(
+      true
+    );
+  });
+
   it('shows a section with no restriction at all', () => {
     expect(isSectionAllowed({}, null, flags)).toBe(true);
   });
@@ -115,5 +123,18 @@ describe('usePermissionsStore', () => {
     await usePermissionsStore.getState().load();
     expect(usePermissionsStore.getState().status).toBe('error');
     expect(usePermissionsStore.getState().permissions).toBeNull();
+  });
+});
+
+describe('usePermissionsStore on sign-out', () => {
+  it('drops the permissions when the session ends', () => {
+    usePermissionsStore.setState({
+      permissions: { roles: ['supervisor'], menu: ['whatsapp'], actions: [] },
+      status: 'ready',
+      owner: 'ana@x.cl',
+    });
+    useAuthStore.setState({ user: null });
+    expect(usePermissionsStore.getState().permissions).toBeNull();
+    expect(usePermissionsStore.getState().status).toBe('idle');
   });
 });

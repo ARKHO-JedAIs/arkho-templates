@@ -2,7 +2,6 @@
 Lambda Authorizer for API Gateway
 Validates Cognito JWT tokens and generates IAM policies
 """
-import json
 import os
 from typing import Any, Dict, Optional
 import jwt
@@ -162,7 +161,8 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict:
         "methodArn": "arn:aws:execute-api:region:account:api-id/stage/method/resource"
     }
     """
-    logger.info(f'Authorizer invoked with event: {json.dumps(event)}')
+    # The event carries the Bearer token: log the method ARN only.
+    logger.info(f"Authorizer invoked for {event.get('methodArn')}")
     
     try:
         # Extract token from event

@@ -19,6 +19,20 @@ import type {
 const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 const orNull = (value: unknown) => text(value) || null;
 
+/**
+ * A media URL the browser may load: signed https links, blob: previews of a
+ * file just picked, and the data: media the mock demo draws. Anything else
+ * (javascript:, http:, file:, data:text/html ...) is dropped, because the URL
+ * ends up in `src` and `href` and comes from stored, user-influenced data.
+ */
+const SAFE_DATA_URL = /^data:(image|audio|video)\/[a-z0-9.+-]+[;,]|^data:text\/plain[;,]/i;
+export function safeMediaUrl(value: unknown): string | null {
+  const url = text(value);
+  if (!url) return null;
+  if (/^(https|blob):/i.test(url) || SAFE_DATA_URL.test(url)) return url;
+  return null;
+}
+
 /** A conversation item from the API or a realtime payload; `null` if unusable. */
 export function toConversation(item: unknown): Conversation | null {
   if (!item || typeof item !== 'object') return null;
@@ -82,7 +96,7 @@ function toMedia(value: unknown): MessageMedia | undefined {
   const raw = record(value);
   if (Object.keys(raw).length === 0) return undefined;
   return {
-    url: orNull(raw.url),
+    url: safeMediaUrl(raw.url),
     mimeType: text(raw.mimeType),
     size: toNumber(raw.size),
     filename: orNull(raw.filename),

@@ -23,6 +23,12 @@ const DEVELOPER_GROUP = 'developer';
 interface AuthState {
   user: AuthUser | null;
   loading: boolean;
+  /**
+   * Whether the session was confirmed with the provider during this page load.
+   * Never persisted: `user` comes back from localStorage, which anyone can edit,
+   * so a restored user is only trusted once the provider has vouched for it.
+   */
+  verified: boolean;
   checkAuth: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -32,13 +38,14 @@ const useAuthStore = create<AuthState>()(
     set => ({
       user: null,
       loading: true,
+      verified: false,
 
       checkAuth: async () => {
         set({ loading: true });
         try {
           const user = await getCurrentUser();
           if (!user) {
-            set({ user: null, loading: false });
+            set({ user: null, loading: false, verified: true });
             return;
           }
           set(state => ({
@@ -46,19 +53,27 @@ const useAuthStore = create<AuthState>()(
             // keep what we already knew instead of demoting the user.
             user: { ...user, groups: user.groups ?? state.user?.groups ?? null },
             loading: false,
+            verified: true,
           }));
         } catch {
           // A failed read is not a signed-out user. Clearing the session here is
           // what used to demote a signed-in admin on a dropped connection - and
           // persist() then wrote the demotion to localStorage, where it survived
-          // every reload until the next successful sign-in.
+          // every reload until the next successful sign-in. `verified` stays as
+          // it was, so the next guard run tries the provider again.
           set({ loading: false });
         }
       },
 
       signOut: async () => {
-        await providerSignOut();
-        set({ user: null, loading: false });
+        try {
+          await providerSignOut();
+        } finally {
+          // Local state clears even when the provider call fails: the user asked
+          // to leave, and a stuck session on this device is worse than a stale
+          // one on the provider.
+          set({ user: null, loading: false, verified: false });
+        }
       },
     }),
     {

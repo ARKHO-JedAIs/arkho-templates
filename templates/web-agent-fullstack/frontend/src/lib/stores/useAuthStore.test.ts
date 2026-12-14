@@ -7,7 +7,7 @@ vi.mock('@/lib/auth/session', () => ({
   signOut: vi.fn(),
 }));
 
-const { getCurrentUser } = await import('@/lib/auth/session');
+const { getCurrentUser, signOut } = await import('@/lib/auth/session');
 const { default: useAuthStore, selectIsAdmin } = await import('@/lib/stores/useAuthStore');
 
 const admin: AuthUser = { username: 'ada', email: 'ada@example.com', groups: ['admin'] };
@@ -15,7 +15,7 @@ const admin: AuthUser = { username: 'ada', email: 'ada@example.com', groups: ['a
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
-  useAuthStore.setState({ user: null, loading: false });
+  useAuthStore.setState({ user: null, loading: false, verified: false });
 });
 
 describe('selectIsAdmin', () => {
@@ -69,5 +69,38 @@ describe('checkAuth', () => {
     await useAuthStore.getState().checkAuth();
 
     expect(useAuthStore.getState().user).toBeNull();
+  });
+});
+
+describe('verified', () => {
+  it('is set once the provider has answered, and is not persisted', async () => {
+    useAuthStore.setState({ user: admin });
+    vi.mocked(getCurrentUser).mockResolvedValue(admin);
+
+    await useAuthStore.getState().checkAuth();
+
+    expect(useAuthStore.getState().verified).toBe(true);
+    expect(localStorage.getItem('auth-store')).not.toContain('verified');
+  });
+
+  it('stays unverified when the provider read fails', async () => {
+    useAuthStore.setState({ user: admin });
+    vi.mocked(getCurrentUser).mockRejectedValue(new Error('offline'));
+
+    await useAuthStore.getState().checkAuth();
+
+    expect(useAuthStore.getState().verified).toBe(false);
+  });
+});
+
+describe('signOut', () => {
+  it('clears the local session even when the provider call fails', async () => {
+    useAuthStore.setState({ user: admin, verified: true });
+    vi.mocked(signOut).mockRejectedValue(new Error('network'));
+
+    await expect(useAuthStore.getState().signOut()).rejects.toThrow('network');
+
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(useAuthStore.getState().verified).toBe(false);
   });
 });

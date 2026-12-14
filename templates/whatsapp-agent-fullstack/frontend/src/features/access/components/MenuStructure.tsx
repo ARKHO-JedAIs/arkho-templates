@@ -34,7 +34,6 @@ import {
   movePageTo,
   pageKey,
   removeGroup,
-  setPageIcon,
   shift,
   updateGroup,
   type DropPosition,
@@ -42,9 +41,8 @@ import {
   type LayoutNode,
   type MenuLayout,
 } from '@/lib/access/menuLayout';
-import { treeToLayout, type MenuNode, type PageEntry } from '@/lib/access/menuTree';
+import { treeToLayout, type MenuNode } from '@/lib/access/menuTree';
 import { cn } from '@/lib/utils';
-import { IconSelect } from './IconSelect';
 import { MenuGroupDrawer, type MenuGroupValues } from './MenuGroupDrawer';
 
 type GroupLayoutNode = Extract<LayoutNode, { type: 'group' }>;
@@ -86,17 +84,6 @@ export function MenuStructure({ tree, customized, onSave, onReset }: MenuStructu
     for (const node of tree) {
       if (node.kind === 'page') map.set(node.page.id, node.page.label);
       else for (const page of node.pages) map.set(page.id, page.label);
-    }
-    return map;
-  }, [tree]);
-
-  // The icon each page has in the code, shown while none is chosen.
-  const defaults = useMemo(() => {
-    const map = new Map<string, PageEntry['defaultIcon']>();
-    for (const node of tree) {
-      for (const page of node.kind === 'page' ? [node.page] : node.pages) {
-        map.set(page.id, page.defaultIcon);
-      }
     }
     return map;
   }, [tree]);
@@ -179,14 +166,6 @@ export function MenuStructure({ tree, customized, onSave, onReset }: MenuStructu
           >
             {handle(label)}
             <span className='flex-1 truncate text-sm text-foreground'>{label}</span>
-            <IconSelect
-              compact
-              value={layout.pageIcons?.[id] ?? ''}
-              fallback={defaults.get(id)}
-              onChange={name => setLayout(current => setPageIcon(current, id, name))}
-              onClear={() => setLayout(current => setPageIcon(current, id, null))}
-              aria-label={`Ícono de ${label}`}
-            />
             <select
               aria-label={`Mover ${label} a`}
               value={containerOf(id)}
@@ -218,8 +197,8 @@ export function MenuStructure({ tree, customized, onSave, onReset }: MenuStructu
     <div className='flex flex-col gap-4'>
       <div className='flex flex-wrap items-start justify-between gap-3'>
         <p className='max-w-2xl text-sm text-muted-foreground'>
-          Así se ve el menú lateral. Crea un menú y arrastra las páginas dentro, o suéltalas sueltas.
-          El botón de ícono cambia el de cada página.
+          Así se ve el menú lateral. Crea un menú y arrastra las páginas dentro, o suéltalas
+          sueltas. El botón de ícono cambia el de cada página.
         </p>
         <div className='flex flex-wrap items-center gap-2'>
           <Button variant='outline' onClick={() => setGroupDrawer({ open: true, group: null })}>

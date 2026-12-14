@@ -98,6 +98,8 @@ parameters:
     prompt: "Backend API base URL? (leave empty if you don't have one yet)"
     required: false
     default: ""
+    pattern: "^(https://[^\\s\"'\\\\$#`]*)?$"
+    patternHint: "an https URL with no spaces, quotes or $ (or empty), e.g. https://abc123.execute-api.us-east-1.amazonaws.com/dev"
 
   - name: include_users_admin
     type: boolean
@@ -147,6 +149,8 @@ parameters:
     when: "include_chat"
     required: false
     default: ""
+    pattern: "^(https://[^\\s\"'\\\\$#`]*)?$"
+    patternHint: "an https URL with no spaces, quotes or $ (or empty), e.g. https://abc123.execute-api.us-east-1.amazonaws.com/dev"
 
   - name: cognito_identity_pool_id
     type: string
@@ -161,6 +165,8 @@ parameters:
     when: "include_chat && 'images' in chat_capabilities"
     required: false
     default: ""
+    pattern: "^(https://[^\\s\"'\\\\$#`]*)?$"
+    patternHint: "an https URL with no spaces, quotes or $ (or empty), e.g. https://abc123.execute-api.us-east-1.amazonaws.com/dev"
 
 templating:
   engine: token

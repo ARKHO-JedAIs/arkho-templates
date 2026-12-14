@@ -16,12 +16,14 @@ import useAuthStore, { isAdminNow, isDeveloperNow } from '@/lib/stores/useAuthSt
 /**
  * Resolves the session once, then hands the user to the route.
  *
- * `checkAuth()` only runs when the store has no user yet, so navigating between
- * screens does not re-hit the provider on every transition.
+ * `checkAuth()` runs when the store has no user yet, or when the persisted user
+ * has not been confirmed with the provider during this page load (localStorage
+ * is editable, so a restored user is not trusted as is). Once verified,
+ * navigating between screens does not re-hit the provider on every transition.
  */
 export const requireAuth = async () => {
-  const { checkAuth, user } = useAuthStore.getState();
-  if (!user) {
+  const { checkAuth, user, verified } = useAuthStore.getState();
+  if (!user || !verified) {
     await checkAuth();
   }
   const current = useAuthStore.getState().user;

@@ -87,7 +87,7 @@ parameters:
   agent_business_description:
     prompt: "¿Qué hace el negocio, en una o dos frases? (opcional)"
     description: "Será el primer borrador del prompt del agente, listo para editar en\nAgente IA (el administrador de prompts) después de desplegar.\nPuedes dejarlo vacío y escribir el prompt allá."
-    patternHint: "hasta 500 caracteres, sin comillas dobles ni barras invertidas"
+    patternHint: "hasta 500 caracteres en una sola línea, sin comillas dobles ni barras invertidas"
 
   agent_memory:
     prompt: "¿Qué debe recordar el agente?"
@@ -189,21 +189,23 @@ parameters:
   ses_from_email:
     prompt: "¿Correo que envía los códigos 2FA?"
     description: "La dirección que envía. Después de desplegar la verificas en Amazon SES\n(misma región), así que usa una en la que puedas recibir correo.\nEjemplo: no-reply@example.com."
-    patternHint: "una dirección de correo, p. ej. no-reply@example.com"
+    patternHint: "una dirección de correo sin comillas, barras invertidas, $ ni #, p. ej. no-reply@example.com"
 
   developer_emails:
     prompt: "¿Correos de los developers?"
     description: "El rol developer ve todas las pantallas, incluida Agente IA, y es\nel único que puede crear otros developers. Admin se crea siempre.\nSepara los correos con comas. Deben existir en Cognito.\nDespués: DEVELOPER_EMAILS en backend/.env."
-    patternHint: "correos separados por coma, p. ej. ana@example.com,luis@example.com"
+    patternHint: "correos separados por coma, sin comillas, barras invertidas, $ ni #, p. ej. ana@example.com,luis@example.com"
 
 
   api_base_url:
     prompt: "¿URL de la API del backend?"
     description: "Todavía no existe: AWS la crea al desplegar.\nDéjala vacía por ahora.\nTras `npx cdk deploy`, copia RestApiUrl en frontend/.env como VITE_API_BASE_URL."
+    patternHint: "una URL https sin espacios, comillas ni $ (o vacía), p. ej. https://abc123.execute-api.us-east-1.amazonaws.com/dev"
 
   appsync_url:
     prompt: "¿URL de tiempo real (AppSync)?"
     description: "Las actualizaciones en vivo del chat (las respuestas del agente). También se crea al desplegar.\nDéjala vacía por ahora.\nTras `npx cdk deploy`, copia ChatEventsGraphqlUrl en frontend/.env como VITE_APPSYNC_URL.\nSin ella las respuestas no aparecen en vivo."
+    patternHint: "una URL https sin espacios, comillas ni $ (o vacía), p. ej. https://abc123.execute-api.us-east-1.amazonaws.com/dev"
 
 nextSteps:
   - "# Abre la carpeta del proyecto generado; README.md tiene la guía completa"

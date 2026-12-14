@@ -167,11 +167,10 @@ export function UserFormDialog({
               Elige uno. Determina a qué puede acceder el usuario.
             </p>
             {options.map(option => (
-              <label
+              <div
                 key={option.value}
-                htmlFor={`role-${option.value}`}
                 className={cn(
-                  'flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60',
+                  'flex items-start gap-2.5 p-2.5 rounded-lg border has-[:disabled]:opacity-60',
                   showRolesError ? 'border-destructive' : 'border-border'
                 )}
               >
@@ -182,20 +181,20 @@ export function UserFormDialog({
                   checked={roles[0] === option.value}
                   disabled={disableRoleChange}
                   onChange={() => selectRole(option.value)}
-                  className='mt-1 h-4 w-4 accent-primary'
-                  aria-invalid={showRolesError}
+                  className='peer mt-1 h-4 w-4 cursor-pointer accent-primary disabled:cursor-not-allowed'
                   aria-describedby={describedBy(showRolesError && errorIdFor('user-roles'))}
                 />
-                <span className='min-w-0'>
+                <label
+                  htmlFor={`role-${option.value}`}
+                  className='min-w-0 cursor-pointer peer-disabled:cursor-not-allowed'
+                >
                   <span className='block text-sm font-medium text-foreground'>{option.label}</span>
                   <span className='block text-xs text-muted-foreground'>{option.hint}</span>
-                </span>
-              </label>
+                </label>
+              </div>
             ))}
             {disableRoleChange && (
-              <p className='text-xs text-muted-foreground'>
-                No puedes cambiar tu propio perfil.
-              </p>
+              <p className='text-xs text-muted-foreground'>No puedes cambiar tu propio perfil.</p>
             )}
             {!disableRoleChange && isEditing && initialRoles === null && (
               <p className='text-xs text-warning'>

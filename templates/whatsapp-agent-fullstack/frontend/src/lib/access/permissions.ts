@@ -30,7 +30,7 @@ const API_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 
 // Mock mode has no backend: the same defaults the seed writes, so the demo shows what a real deploy would.
 const MOCK_ACTIONS: Record<string, string[]> = {
-  developer: ['agent.edit', 'agent.publish', 'agent.settings', 'access.manage'],
+  developer: ['agent.edit', 'agent.publish', 'agent.settings', 'agent.guardrails', 'access.manage'],
   admin: ['access.manage'],
 };
 
@@ -106,8 +106,9 @@ export const usePermissionsStore = create<PermissionsState>()((set, get) => ({
 /**
  * Whether the user may open a section.
  *
- * A section with a `menu` id follows the role's permissions. When they could
- * not be read (or the section declares none) it falls back to the admin and
+ * A section with a `menu` id follows the role's permissions and fails closed
+ * when they are unavailable (only the developer flag, or the admin flag on an
+ * admin-only page, opens it). A section with no `menu` id uses the admin and
  * developer flags, which only ever narrow access. The backend checks every call
  * again, so this only decides what is shown.
  */
@@ -120,10 +121,23 @@ export function isSectionAllowed(
   if (section.menu && permissions) {
     return permissions.roles.includes('developer') || permissions.menu.includes(section.menu);
   }
+  // Permissions unavailable (still loading, or the read failed): a page the roles
+  // govern stays closed. Only the developer flag, or the admin flag on an
+  // admin-only page, opens it; the backend checks every call again anyway.
+  if (section.menu) {
+    if (flags.isDeveloper) return true;
+    if (section.requiresDeveloper) return false;
+    return Boolean(section.requiresAdmin) && flags.isAdmin;
+  }
   if (section.requiresDeveloper) return flags.isDeveloper;
   if (section.requiresAdmin) return flags.isAdmin;
   return true;
 }
+
+// Permissions belong to one session: signing out drops them so the next sign-in never reuses them.
+useAuthStore.subscribe(state => {
+  if (!state.user) usePermissionsStore.getState().reset();
+});
 
 /** Non-reactive read for route guards, which run outside React. */
 export function isSectionAllowedNow(section: AppSection): boolean {

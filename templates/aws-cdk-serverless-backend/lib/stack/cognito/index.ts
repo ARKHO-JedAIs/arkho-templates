@@ -60,8 +60,8 @@ export class CognitoFactory extends Construct {
           adminUserPassword: false,
         },
         tokenValidity: {
-          accessToken: 1,
-          idToken: 1,
+          accessTokenMinutes: 15,
+          idTokenMinutes: 15,
           refreshToken: 30,
         },
         resourceServer: {

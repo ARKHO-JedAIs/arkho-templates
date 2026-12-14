@@ -45,6 +45,7 @@ parameters:
 
   api_base_url:
     prompt: "¿URL base de la API del backend? (déjala vacía si aún no tienes una)"
+    patternHint: "una URL https sin espacios, comillas ni $ (o vacía), p. ej. https://abc123.execute-api.us-east-1.amazonaws.com/dev"
 
   include_users_admin:
     prompt: "¿Incluir la pantalla de gestión de usuarios? (CRUD contra tu API de usuarios)"
@@ -64,12 +65,14 @@ parameters:
 
   agent_chat_api_url:
     prompt: "¿URL base de la API de chat del agente? (el cliente hace POST a {url}/chat)"
+    patternHint: "una URL https sin espacios, comillas ni $ (o vacía), p. ej. https://abc123.execute-api.us-east-1.amazonaws.com/dev"
 
   cognito_identity_pool_id:
     prompt: "¿ID del identity pool de Cognito? (firma las llamadas a Transcribe para la entrada de voz)"
 
   chat_images_upload_url:
     prompt: "¿URL del endpoint de carga prefirmada para las imágenes del chat?"
+    patternHint: "una URL https sin espacios, comillas ni $ (o vacía), p. ej. https://abc123.execute-api.us-east-1.amazonaws.com/dev"
 
 nextSteps:
   - "cd {{ project_name }}"

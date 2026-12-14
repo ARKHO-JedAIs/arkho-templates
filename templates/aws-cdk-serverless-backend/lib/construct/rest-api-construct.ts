@@ -260,7 +260,7 @@ export class RestApiConstruct extends Construct {
         handler: authorizerFunction,
         authorizerName: `${projectName}-${envName}-lambda-authorizer`,
         identitySource: 'method.request.header.Authorization',
-        resultsCacheTtl: Duration.minutes(5),
+        resultsCacheTtl: Duration.minutes(1),
       });
       this.authorizer = this.lambdaAuthorizerRef;
     } else if (authorizerType === 'cognito' && cognitoConstruct) {
@@ -271,7 +271,7 @@ export class RestApiConstruct extends Construct {
         cognitoUserPools: [cognitoConstruct.userPool],
         identitySource: 'method.request.header.Authorization',
         authorizerName: `${projectName}-${envName}-cognito-authorizer`,
-        resultsCacheTtl: Duration.minutes(5),
+        resultsCacheTtl: Duration.minutes(1),
       });
       this.authorizer = this.cognitoAuthorizer;
     } else {

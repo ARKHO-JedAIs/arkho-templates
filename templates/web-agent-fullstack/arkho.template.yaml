@@ -146,8 +146,8 @@ parameters:
     description: "It becomes the first draft of the agent's prompt, ready to edit in\nAgente IA (the prompt manager) after the deploy.\nYou can leave it empty and write the prompt there."
     when: "components != 'frontend'"
     default: ""
-    pattern: "^[^\"\\\\]{0,500}$"
-    patternHint: "up to 500 characters, without double quotes or backslashes"
+    pattern: "^[^\"\\\\\\r\\n]{0,500}$"
+    patternHint: "up to 500 characters on one line, without double quotes or backslashes"
 
   - name: agent_memory
     type: choice
@@ -327,8 +327,8 @@ parameters:
     description: "The sender address. After deploying you verify it in Amazon SES\n(same region), so use one you can receive mail on.\nExample: no-reply@example.com."
     when: "components != 'frontend' && login_otp"
     default: ""
-    pattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
-    patternHint: "an email address, e.g. no-reply@example.com"
+    pattern: "^[^@\\s\"'\\\\$#]+@[^@\\s\"'\\\\$#]+\\.[^@\\s\"'\\\\$#]+$"
+    patternHint: "an email address without quotes, backslashes, $ or #, e.g. no-reply@example.com"
 
   # The hidden developer role: the deploy puts these users in it. They see
   # every screen, including Agente IA, and are the only ones who can make
@@ -340,8 +340,8 @@ parameters:
     description: "The developer role sees every screen, including Agente IA, and is\nthe only one that can make other developers. Admin is always created.\nSeparate emails with commas. They must exist in Cognito.\nLater: DEVELOPER_EMAILS in backend/.env."
     when: "components != 'frontend'"
     default: ""
-    pattern: '^([^@\s,]+@[^@\s,]+(,\s*[^@\s,]+@[^@\s,]+)*)?$'
-    patternHint: "emails separated by commas, e.g. ana@example.com,luis@example.com"
+    pattern: '^([^@\s,"''\\$#]+@[^@\s,"''\\$#]+(,\s*[^@\s,"''\\$#]+@[^@\s,"''\\$#]+)*)?$'
+    patternHint: "emails separated by commas, without quotes, backslashes, $ or #, e.g. ana@example.com,luis@example.com"
 
   # ---------------------------------------------------------------------------
   # Connections (frontend to a deployed backend)
@@ -353,6 +353,8 @@ parameters:
     description: "It does not exist yet: AWS creates it when you deploy.\nLeave it empty now.\nAfter `npx cdk deploy`, copy RestApiUrl into frontend/.env as VITE_API_BASE_URL."
     when: "components != 'backend'"
     default: ""
+    pattern: "^(https://[^\\s\"'\\\\$#`]*)?$"
+    patternHint: "an https URL with no spaces, quotes or $ (or empty), e.g. https://abc123.execute-api.us-east-1.amazonaws.com/dev"
 
   - name: appsync_url
     type: string
@@ -361,6 +363,8 @@ parameters:
     description: "Live updates of the chat (the agent's answers). Also created on deploy.\nLeave it empty now.\nAfter `npx cdk deploy`, copy ChatEventsGraphqlUrl into frontend/.env as VITE_APPSYNC_URL.\nWithout it the answers do not appear live."
     when: "components != 'backend'"
     default: ""
+    pattern: "^(https://[^\\s\"'\\\\$#`]*)?$"
+    patternHint: "an https URL with no spaces, quotes or $ (or empty), e.g. https://abc123.execute-api.us-east-1.amazonaws.com/dev"
 
 templating:
   engine: token

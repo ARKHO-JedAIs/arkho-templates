@@ -7,7 +7,7 @@ import { AlertTriangle } from 'lucide-react';
  * five-second `.env` fix, but without this it surfaces as an Amplify exception
  * from whichever component touched auth first, which reads like a code bug.
  */
-export function ConfigError({ missing }: { missing: string[] }) {
+export function ConfigError({ missing, reason }: { missing: string[]; reason?: string }) {
   return (
     <div className='min-h-screen flex items-center justify-center bg-background p-6'>
       <div className='max-w-lg w-full rounded-2xl border border-border bg-card p-6'>
@@ -18,17 +18,25 @@ export function ConfigError({ missing }: { missing: string[] }) {
           <h1 className='text-lg font-semibold text-foreground'>Falta configuración</h1>
         </div>
 
-        <p className='mt-4 text-sm text-muted-foreground'>
-          Esta compilación usa Cognito, pero estas variables no están definidas:
-        </p>
+        {reason && <p className='mt-4 text-sm text-foreground'>{reason}</p>}
 
-        <ul className='mt-3 space-y-1'>
-          {missing.map(key => (
-            <li key={key}>
-              <code className='rounded bg-muted px-1.5 py-0.5 text-sm text-foreground'>{key}</code>
-            </li>
-          ))}
-        </ul>
+        {missing.length > 0 && (
+          <>
+            <p className='mt-4 text-sm text-muted-foreground'>
+              Esta compilación usa Cognito, pero estas variables no están definidas:
+            </p>
+
+            <ul className='mt-3 space-y-1'>
+              {missing.map(key => (
+                <li key={key}>
+                  <code className='rounded bg-muted px-1.5 py-0.5 text-sm text-foreground'>
+                    {key}
+                  </code>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
 
         <p className='mt-4 text-sm text-muted-foreground'>
           Defínelas en <code className='rounded bg-muted px-1'>.env</code> y reinicia el servidor de

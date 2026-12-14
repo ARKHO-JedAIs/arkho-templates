@@ -20,7 +20,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
-import { formatBytes, mapsUrl } from '../services/mappers';
+import { formatBytes, mapsUrl, safeMediaUrl } from '../services/mappers';
 import type {
   ChatMessage,
   ContactCard,
@@ -54,7 +54,10 @@ export function MediaView({ kind, media, onExpired }: MediaViewProps) {
   const fail = () => setState(onExpired?.() ? 'refreshing' : 'error');
   const ready = () => setState('ready');
 
-  if (!media.url) {
+  // Re-checked at the point of use: whatever put the URL here, an unsafe scheme is not loaded.
+  const url = safeMediaUrl(media.url);
+
+  if (!url) {
     return (
       <p className='flex items-center gap-2 rounded-xl bg-muted px-3 py-2 text-xs text-foreground-secondary'>
         <ImageOff className='h-4 w-4 shrink-0' aria-hidden />
@@ -84,7 +87,7 @@ export function MediaView({ kind, media, onExpired }: MediaViewProps) {
     const alt = media.caption || (kind === 'sticker' ? 'Sticker' : 'Imagen recibida');
     const image = (
       <img
-        src={media.url}
+        src={url}
         alt={alt}
         onLoad={ready}
         onError={fail}
@@ -124,7 +127,7 @@ export function MediaView({ kind, media, onExpired }: MediaViewProps) {
                   </DialogDescription>
                 </DialogHeader>
                 <img
-                  src={media.url}
+                  src={url}
                   alt={alt}
                   className='max-h-[75vh] w-full rounded-lg object-contain'
                 />
@@ -141,7 +144,7 @@ export function MediaView({ kind, media, onExpired }: MediaViewProps) {
       <audio
         controls
         preload='metadata'
-        src={media.url}
+        src={url}
         onLoadedMetadata={ready}
         onError={fail}
         className='w-64 max-w-full'
@@ -157,7 +160,7 @@ export function MediaView({ kind, media, onExpired }: MediaViewProps) {
       <video
         controls
         preload='metadata'
-        src={media.url}
+        src={url}
         onLoadedMetadata={ready}
         onError={fail}
         className='max-h-72 w-full rounded-xl bg-muted'
@@ -182,7 +185,7 @@ export function MediaView({ kind, media, onExpired }: MediaViewProps) {
         </p>
       </div>
       <a
-        href={media.url}
+        href={url}
         download={name}
         target='_blank'
         rel='noreferrer'

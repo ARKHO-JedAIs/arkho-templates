@@ -7,6 +7,7 @@ import { LayerFactory } from './layer';
 import { LambdaFactory } from './lambda';
 import { CognitoFactory } from './cognito';
 import { ApiFactory } from './api';
+import { applyCorsOrigins, corsAllowedOrigins } from './shared/util/cors';
 import { SetupFactory } from './setup';
 
 interface MainStackProps extends cdk.StackProps {
@@ -56,7 +57,10 @@ export class MainStack extends cdk.Stack {
       },
     });
 
-    new ApiFactory(this, 'ApiFactory', { params, lambdaFactory });
+    const corsOrigins = corsAllowedOrigins();
+    applyCorsOrigins(this, corsOrigins);
+
+    new ApiFactory(this, 'ApiFactory', { params, lambdaFactory, corsOrigins });
 
     // Post-creation wiring: the authorizer needs the Cognito ids, which only
     // exist after the user pool is created.

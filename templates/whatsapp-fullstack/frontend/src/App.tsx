@@ -11,7 +11,7 @@ const authInit = initializeAuth();
 
 export default function App() {
   if (!authInit.ok) {
-    return <ConfigError missing={authInit.missing} />;
+    return <ConfigError missing={authInit.missing} reason={authInit.reason} />;
   }
 
   return (
