@@ -81,8 +81,8 @@ parameters:
         hint: "una función, sin contenedor; más simple, para poco tráfico"
   agent_model:
     prompt: "¿Modelo de Bedrock para el agente?"
-    description: "Un id de modelo o perfil de inferencia de Bedrock, p. ej. us.anthropic.claude-sonnet-4-6. Habilita el acceso en la cuenta (Bedrock > Model access)."
-    patternHint: "un id de modelo de Bedrock, p. ej. us.anthropic.claude-sonnet-4-6 o anthropic.claude-3-5-haiku-20241022-v1:0"
+    description: "Un id de modelo o perfil de inferencia de Bedrock, p. ej. us.anthropic.claude-haiku-5-5. Habilita el acceso en la cuenta (Bedrock > Model access)."
+    patternHint: "un id de modelo de Bedrock, p. ej. us.anthropic.claude-haiku-5-5 o anthropic.claude-3-5-haiku-20241022-v1:0"
 
   agent_business_description:
     prompt: "¿Qué hace el negocio, en una o dos frases? (opcional)"

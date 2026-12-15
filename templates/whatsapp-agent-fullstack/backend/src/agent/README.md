@@ -150,7 +150,7 @@ replaces the text it already showed with `response.response`.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `MODEL_ID` | `us.anthropic.claude-sonnet-4-6` | Bedrock model or inference profile |
+| `MODEL_ID` | `us.anthropic.claude-haiku-5-5` | Bedrock model or inference profile |
 | `MODEL_MAX_TOKENS` | `1000` | answer cap |
 | `MODEL_TEMPERATURE` | `0.2` | |
 | `AWS_REGION` | `us-east-1` | Bedrock, SSM, DynamoDB, Memory, AppSync region |

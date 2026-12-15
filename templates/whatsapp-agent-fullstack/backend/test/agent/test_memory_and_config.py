@@ -123,7 +123,7 @@ class SettingsTest(unittest.TestCase):
     def test_runtime_defaults(self):
         with agent_env():
             config = runtime_config()
-        self.assertEqual(config.model_id, "us.anthropic.claude-sonnet-4-6")
+        self.assertEqual(config.model_id, "us.anthropic.claude-haiku-5-5")
         self.assertEqual(config.max_tokens, 1000)
         self.assertEqual(config.temperature, 0.2)
         self.assertEqual(config.max_tool_iterations, 6)

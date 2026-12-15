@@ -45,13 +45,18 @@ TRANSCRIPTION = "transcription"
 TEMPLATE = "template"
 MESSAGE = "message"
 
-# List prices in USD, checked on 2026-11-11. Estimates: the bill can differ
+# List prices in USD, checked on 2026-12-14 (the 5.5 rows come from the first-party API price list; check the Bedrock one). Estimates: the bill can differ
 # (taxes, tiers, free tiers, exchange rates). Bedrock prices are per million
 # tokens of the model family in the model id; the agent's model is matched by
 # substring, the first that matches wins.
 PRICES = {
-    "checked_on": "2026-11-11",
+    "checked_on": "2026-12-14",
     "bedrock_per_million_tokens": {
+        # The 5.5 models come first: the first substring that matches wins. Haiku 5.5
+        # list prices are for prompts up to 100k tokens (above that the whole
+        # request costs more), so a very long prompt is under-estimated.
+        "haiku-5": {"input": 0.10, "output": 0.50, "cache_read": 0.01, "cache_write": 0.125},
+        "sonnet-5": {"input": 2.0, "output": 10.0, "cache_read": 0.10, "cache_write": 2.5},
         "sonnet": {"input": 3.0, "output": 15.0, "cache_read": 0.30, "cache_write": 3.75},
         "haiku": {"input": 1.0, "output": 5.0, "cache_read": 0.10, "cache_write": 1.25},
         "opus": {"input": 5.0, "output": 25.0, "cache_read": 0.50, "cache_write": 6.25},

@@ -55,7 +55,7 @@ TABLE_NAME = os.environ.get("AGENT_CONFIG_TABLE", "")
 PARAMETER_NAME = os.environ.get("AGENT_PROMPT_PARAMETER_NAME", "")
 PROMPT_NAME = os.environ.get("AGENT_BEDROCK_PROMPT_NAME", "")
 DEFAULT_MODEL = {
-    "id": os.environ.get("DEFAULT_MODEL_ID", "us.anthropic.claude-sonnet-4-6"),
+    "id": os.environ.get("DEFAULT_MODEL_ID", "us.anthropic.claude-haiku-5-5"),
     "temperature": float(os.environ.get("DEFAULT_MODEL_TEMPERATURE", "0.2")),
     "maxTokens": int(os.environ.get("DEFAULT_MODEL_MAX_TOKENS", "4096")),
     "topP": None,

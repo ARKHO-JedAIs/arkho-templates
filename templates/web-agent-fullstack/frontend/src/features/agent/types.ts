@@ -1,6 +1,6 @@
 /** The model the agent answers with, as Bedrock Prompt Management stores it. */
 export interface AgentModel {
-  /** A Claude inference profile, e.g. `us.anthropic.claude-sonnet-4-6`. */
+  /** A Claude inference profile, e.g. `us.anthropic.claude-haiku-5-5`. */
   id: string;
   temperature: number;
   maxTokens: number;
@@ -75,7 +75,7 @@ export interface ModelOption {
 
 /** Used when the API sends no model (a backend from before the model existed). */
 export const DEFAULT_MODEL: AgentModel = {
-  id: 'us.anthropic.claude-sonnet-4-6',
+  id: 'us.anthropic.claude-haiku-5-5',
   temperature: 0.3,
   maxTokens: 4096,
   topP: null,

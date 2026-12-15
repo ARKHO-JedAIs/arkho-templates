@@ -80,7 +80,7 @@ export type AgentMemoryMode = (typeof AGENT_MEMORY_MODES)[number];
 export const VOICE_PROVIDERS = ['none', 'polly'] as const;
 export type VoiceProviderName = (typeof VOICE_PROVIDERS)[number];
 
-export const DEFAULT_AGENT_MODEL_ID = 'us.anthropic.claude-sonnet-4-6';
+export const DEFAULT_AGENT_MODEL_ID = 'us.anthropic.claude-haiku-5-5';
 export const DEFAULT_AGENT_RATE_LIMIT_PER_HOUR = 30;
 export const AGENT_BUSINESS_DESCRIPTION_MAX_LENGTH = 500;
 export const HUMAN_MODE_TIMEOUT_MIN_MINUTES = 5;
@@ -195,7 +195,7 @@ function agentEnv(): AgentConfig {
 
   const modelId = optionalEnv('AGENT_MODEL_ID') ?? DEFAULT_AGENT_MODEL_ID;
   if (!BEDROCK_MODEL_ID_PATTERN.test(modelId)) {
-    console.error('Error: AGENT_MODEL_ID must be a Bedrock model or inference profile id, e.g. us.anthropic.claude-sonnet-4-6');
+    console.error('Error: AGENT_MODEL_ID must be a Bedrock model or inference profile id, e.g. us.anthropic.claude-haiku-5-5');
     process.exit(1);
   }
 

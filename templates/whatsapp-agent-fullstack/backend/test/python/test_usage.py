@@ -42,6 +42,13 @@ class CostTest(unittest.TestCase):
         self.assertAlmostEqual(usage.cost_of(EVENTS[3])[1], 15 / 60 * 0.024)
         self.assertAlmostEqual(usage.cost_of(EVENTS[4])[1], 0.02 + 0.005)
 
+    def test_the_5_5_models_use_their_own_prices_and_older_ones_keep_theirs(self):
+        prices = usage._model_prices
+        self.assertEqual(prices("us.anthropic.claude-haiku-5-5")["input"], 0.10)
+        self.assertEqual(prices("us.anthropic.claude-sonnet-5-5")["input"], 2.0)
+        self.assertEqual(prices("us.anthropic.claude-haiku-4-5-20251001-v1:0")["input"], 1.0)
+        self.assertEqual(prices("us.anthropic.claude-sonnet-4-6")["input"], 3.0)
+
     def test_summary_counts_queries_by_outcome_and_fills_every_day(self):
         summary = usage.summarize(EVENTS, date(2026, 11, 9), DAY)
         self.assertEqual(summary["queries"], 2)

@@ -58,7 +58,7 @@ class OutputGuardHookTest(unittest.TestCase):
         with agent_env(MODEL_TEMPERATURE="0", MODEL_MAX_TOKENS="500"):
             agent = build_agent(runtime_config(), [], None, system_prompt="sys")
         config = agent.model.get_config()
-        self.assertEqual(config["model_id"], "us.anthropic.claude-sonnet-4-6")
+        self.assertEqual(config["model_id"], "us.anthropic.claude-haiku-5-5")
         self.assertEqual(config["temperature"], 0.0)
         self.assertEqual(config["max_tokens"], 500)
         self.assertEqual(config["cache_config"].strategy, "auto")

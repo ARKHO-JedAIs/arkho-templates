@@ -101,7 +101,7 @@ def runtime_config() -> RuntimeConfig:
         logger.warning("AGENT_MEMORY_MODE %r is not one of %s, memory is off", memory_mode, MEMORY_MODES)
         memory_mode = MEMORY_OFF
     return RuntimeConfig(
-        model_id=os.environ.get("MODEL_ID", "").strip() or "us.anthropic.claude-sonnet-4-6",
+        model_id=os.environ.get("MODEL_ID", "").strip() or "us.anthropic.claude-haiku-5-5",
         max_tokens=_env_int("MODEL_MAX_TOKENS", 1000),
         temperature=_env_float("MODEL_TEMPERATURE", 0.2),
         region=os.environ.get("AWS_REGION", "").strip() or os.environ.get("AWS_DEFAULT_REGION", "").strip() or "us-east-1",
