@@ -197,7 +197,10 @@ export function TemplateDialog({ open, onOpenChange, phone, onSend }: TemplateDi
           ) : error ? (
             <p className='text-sm text-destructive'>{error}</p>
           ) : templates.length === 0 ? (
-            <p className='text-sm text-muted-foreground'>No hay plantillas aprobadas.</p>
+            <p className='text-sm text-muted-foreground'>
+              Aún no hay plantillas aprobadas por Meta. Crea una en Configuración, Plantillas, y
+              espera su aprobación para iniciar una conversación.
+            </p>
           ) : (
             <>
               <div className='flex flex-col gap-1.5'>

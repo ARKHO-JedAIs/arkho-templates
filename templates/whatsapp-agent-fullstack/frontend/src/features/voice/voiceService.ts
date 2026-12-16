@@ -56,7 +56,7 @@ async function request<T>(path: string, init: RequestInit, fallback: string): Pr
     throw new VoiceAuthError('Tu sesión expiró. Vuelve a iniciar sesión para continuar.');
   }
   if (response.status === 403) {
-    throw new Error('Tu perfil no permite cambiar la voz.');
+    throw new Error('No tienes permisos para cambiar la voz. Contacta a tu administrador.');
   }
   const body = await parseJsonBody<{ data?: T } & ApiErrorBody>(response);
   if (!response.ok || !body?.data) {

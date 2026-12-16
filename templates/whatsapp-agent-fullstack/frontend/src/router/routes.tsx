@@ -12,7 +12,13 @@ import HomePage from '@/features/home/HomePage';
 import { AppError } from '@/components/AppError';
 import { SectionPending } from '@/components/SectionPending';
 import NotFoundPage from '@/components/NotFoundPage';
-import { requireAdmin, requireAuth, requireDeveloper, requireSection } from './guards';
+import {
+  requireAdmin,
+  requireAuth,
+  requireDeveloper,
+  requireSection,
+  requireShell,
+} from './guards';
 
 const rootRoute = createRootRoute({
   notFoundComponent: () => <NotFoundPage />,
@@ -35,7 +41,7 @@ const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'app',
   component: Layout,
-  beforeLoad: requireAuth,
+  beforeLoad: requireShell,
 });
 
 const homeRoute = createRoute({

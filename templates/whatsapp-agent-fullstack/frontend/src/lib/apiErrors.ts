@@ -32,13 +32,15 @@ const BY_CODE: Record<string, string> = {
     'Pasaron más de 24 h desde el último mensaje del cliente: solo puedes escribirle con una plantilla.',
   NOT_INTERACTIVE: 'Ese mensaje no tiene botones que se puedan pulsar.',
   UNKNOWN_OPTION: 'Esa opción ya no existe en el mensaje. Recarga la página e intenta nuevamente.',
+  NOT_CONFIGURED:
+    'WhatsApp todavía no está conectado en esta cuenta. Contacta a tu administrador para que lo configure.',
   AGENT_DISABLED: 'El Agente IA está desactivado, así que no puede responder al cliente.',
   SOCIAL_MESSAGING_ERROR: `No pudimos conectarnos con WhatsApp. ${TRY_AGAIN}`,
 };
 
 const BY_STATUS: Record<number, string> = {
   401: 'Tu sesión expiró. Vuelve a iniciar sesión para continuar.',
-  403: 'Tu perfil no permite hacer esto.',
+  403: 'No tienes permisos para realizar esta acción. Contacta a tu administrador.',
   404: 'No encontramos lo que buscas. Recarga la página e intenta nuevamente.',
   409: 'Alguien más hizo cambios mientras tanto. Recarga la página e intenta nuevamente.',
   400: 'Revisa los datos ingresados e intenta nuevamente.',

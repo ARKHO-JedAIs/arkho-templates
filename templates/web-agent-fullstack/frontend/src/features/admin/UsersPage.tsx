@@ -38,7 +38,7 @@ import {
 } from './services/usersService';
 import type { ManagedUser, RoleOption, UserRole } from './types/user.types';
 
-const ROLE_LABEL: Record<UserRole, string> = {
+const ROLE_LABEL: Record<string, string> = {
   developer: 'Developer',
   admin: 'Administrador',
   member: 'Miembro',
@@ -66,7 +66,7 @@ const STATUS_LABEL: Record<string, string> = {
 // warning instead of blending in with Member.
 // No hover styles on purpose: a badge is not clickable, and giving it one
 // suggests it is.
-const ROLE_BADGE_CLASS: Record<UserRole | 'none', string> = {
+const ROLE_BADGE_CLASS: Record<string, string> = {
   developer: 'border-primary bg-background text-primary',
   admin: 'border-transparent bg-primary text-primary-foreground',
   member: 'border-border bg-muted text-foreground',
@@ -273,8 +273,14 @@ export function UsersPage() {
                           </Badge>
                         ) : (
                           user.roles.map(role => (
-                            <Badge key={role} variant='outline' className={ROLE_BADGE_CLASS[role]}>
-                              {ROLE_LABEL[role]}
+                            <Badge
+                              key={role}
+                              variant='outline'
+                              className={ROLE_BADGE_CLASS[role] ?? ROLE_BADGE_CLASS.member}
+                            >
+                              {ROLE_LABEL[role] ??
+                                roleOptions.find(option => option.id === role)?.name ??
+                                role}
                             </Badge>
                           ))
                         )}

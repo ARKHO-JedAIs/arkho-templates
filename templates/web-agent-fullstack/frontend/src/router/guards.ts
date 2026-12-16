@@ -33,6 +33,17 @@ export const requireAuth = async () => {
   return { user: current };
 };
 
+/**
+ * The signed-in shell: auth, then the role's permissions, so the sidebar knows what to show on
+ * every page (Inicio included), not only after a protected page has been opened. A failed read
+ * leaves the permissions closed and never blocks the page.
+ */
+export const requireShell = async () => {
+  const result = await requireAuth();
+  await usePermissionsStore.getState().load();
+  return result;
+};
+
 /** Auth, then the role check. Composes safely because requireAuth throws on failure. */
 export const requireAdmin = async () => {
   const result = await requireAuth();

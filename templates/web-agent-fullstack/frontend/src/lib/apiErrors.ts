@@ -32,7 +32,7 @@ const BY_CODE: Record<string, string> = {
 
 const BY_STATUS: Record<number, string> = {
   401: 'Tu sesión expiró. Vuelve a iniciar sesión para continuar.',
-  403: 'Tu perfil no permite hacer esto.',
+  403: 'No tienes permisos para realizar esta acción. Contacta a tu administrador.',
   404: 'No encontramos lo que buscas. Recarga la página e intenta nuevamente.',
   409: 'Alguien más hizo cambios mientras tanto. Recarga la página e intenta nuevamente.',
   400: 'Revisa los datos ingresados e intenta nuevamente.',

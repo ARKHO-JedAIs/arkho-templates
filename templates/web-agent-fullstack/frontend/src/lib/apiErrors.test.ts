@@ -31,7 +31,9 @@ describe('friendlyError', () => {
   });
 
   it('falls back to the HTTP status', () => {
-    expect(friendlyError(403, null, 'x')).toBe('Tu perfil no permite hacer esto.');
+    expect(friendlyError(403, null, 'x')).toBe(
+      'No tienes permisos para realizar esta acción. Contacta a tu administrador.'
+    );
     expect(
       friendlyError(
         422,

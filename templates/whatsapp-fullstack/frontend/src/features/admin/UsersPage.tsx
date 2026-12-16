@@ -36,7 +36,7 @@ import {
 } from './services/usersService';
 import type { ManagedUser, UserRole } from './types/user.types';
 
-const ROLE_LABEL: Record<UserRole, string> = { admin: 'Administrador', member: 'Miembro' };
+const ROLE_LABEL: Record<string, string> = { admin: 'Administrador', member: 'Miembro' };
 
 // Cognito's UserStatus, in Spanish. Feminine throughout because the implied
 // subject is "la cuenta". Anything unmapped falls through to the raw value
@@ -60,7 +60,7 @@ const STATUS_LABEL: Record<string, string> = {
 // warning instead of blending in with Member.
 // No hover styles on purpose: a badge is not clickable, and giving it one
 // suggests it is.
-const ROLE_BADGE_CLASS: Record<UserRole | 'none', string> = {
+const ROLE_BADGE_CLASS: Record<string, string> = {
   admin: 'border-transparent bg-primary text-primary-foreground',
   member: 'border-border bg-muted text-foreground',
   none: 'border-warning/25 bg-warning/10 text-warning',
@@ -253,8 +253,14 @@ export function UsersPage() {
                           </Badge>
                         ) : (
                           user.roles.map(role => (
-                            <Badge key={role} variant='outline' className={ROLE_BADGE_CLASS[role]}>
-                              {ROLE_LABEL[role]}
+                            <Badge
+                              key={role}
+                              variant='outline'
+                              className={ROLE_BADGE_CLASS[role] ?? ROLE_BADGE_CLASS.member}
+                            >
+                              {ROLE_LABEL[role] ??
+                                roleOptions.find(option => option.id === role)?.name ??
+                                role}
                             </Badge>
                           ))
                         )}

@@ -166,7 +166,7 @@ async function request<T>(
     );
   }
   if (response.status === 403) {
-    throw new Error('Tu perfil no permite hacer esto.');
+    throw new Error('No tienes permisos para realizar esta acción. Contacta a tu administrador.');
   }
   if (!response.ok) {
     throw new Error(friendlyError(response.status, body, fallback));

@@ -34,7 +34,9 @@ describe('friendlyError', () => {
   });
 
   it('falls back to the HTTP status', () => {
-    expect(friendlyError(403, null, 'x')).toBe('Tu perfil no permite hacer esto.');
+    expect(friendlyError(403, null, 'x')).toBe(
+      'No tienes permisos para realizar esta acción. Contacta a tu administrador.'
+    );
     expect(
       friendlyError(
         422,
@@ -50,5 +52,13 @@ describe('fetchOrFail', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
     await expect(fetchOrFail('https://api')).rejects.toThrow(NETWORK_ERROR);
     vi.unstubAllGlobals();
+  });
+});
+
+describe('NOT_CONFIGURED', () => {
+  it('explains that WhatsApp is not connected yet', () => {
+    expect(friendlyError(409, { error: { code: 'NOT_CONFIGURED' } }, 'x')).toContain(
+      'no está conectado'
+    );
   });
 });
