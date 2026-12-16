@@ -130,6 +130,11 @@ this file - do not fork content into the bootstraps.
    images and documents and the agent gets their text) and narration
    (`AGENT_NARRATION_MODEL_ID`, answers retold as speech before Polly); their
    contract is in `src/agent/README.md`.
+   The Agente IA screen's Guardrails tab (`guardrails-admin` Lambda, `agent-guardrails`
+   parameter, permission `agent.guardrails`) chooses the protection type: the agent's own
+   rules ("by prompt", the default) or an Amazon Bedrock guardrail created on the first
+   draft save, versioned there, applied to the model call and deletable from the tab; see
+   `src/agent/README.md`.
 
 **Add every new route in `ApiFactory` (`lib/stack/api`)**, so the URL surface
 stays in one place; `RestApiConstruct` stays generic. Two ordering constraints

@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 
 from . import rules
-from .normalize import bare, normalize, squeeze_letters
+from .normalize import bare, fold, normalize, squeeze_letters
 
 MAX_INPUT_CHARS = 2000
 
@@ -20,6 +20,7 @@ SUPPORT = "support"
 
 EMPTY_INPUT = "empty_input"
 INPUT_TOO_LONG = "input_too_long"
+CUSTOM_WORD = "custom_word"
 
 
 @dataclass(frozen=True)
@@ -56,10 +57,16 @@ _CATEGORIES = _compile(rules.CATEGORIES)
 _GREETINGS = frozenset(squeeze_letters(greeting) for greeting in rules.GREETINGS)
 
 
-def match_category(text: str) -> tuple[str, str] | None:
-    """The first ``(category, action)`` whose rules match ``text``, or None."""
+def match_category(text: str, disabled: frozenset[str] = frozenset()) -> tuple[str, str] | None:
+    """The first ``(category, action)`` whose rules match ``text``, or None.
+
+    ``disabled`` names categories the admin switched off; the child-safety and
+    self-harm ones are never skipped, whatever is passed.
+    """
     variants = normalize(text)
     for category in _CATEGORIES:
+        if category.name in disabled and category.name not in rules.ALWAYS_ON:
+            continue
         for pattern in category.patterns:
             if pattern.search(variants.words) or pattern.search(variants.plain):
                 return category.name, category.action
@@ -76,17 +83,35 @@ def is_greeting(text: str) -> bool:
     return squeeze_letters(bare(text)) in _GREETINGS
 
 
-def check_input(text: str, max_chars: int = MAX_INPUT_CHARS) -> Verdict:
+def has_custom_word(text: str, words: tuple[str, ...]) -> bool:
+    """Whether the message contains one of the admin's own words, as a whole word or phrase."""
+    plain = normalize(text).plain
+    for word in words:
+        folded = fold(word)
+        if folded and re.search(rf"(?<!\w){re.escape(folded)}(?!\w)", plain):
+            return True
+    return False
+
+
+def check_input(
+    text: str,
+    max_chars: int = MAX_INPUT_CHARS,
+    *,
+    disabled: frozenset[str] = frozenset(),
+    words: tuple[str, ...] = (),
+) -> Verdict:
     """What to do with one user message before calling the model."""
     message = str(text or "")
     if not message.strip():
         return Verdict(BLOCKED, EMPTY_INPUT)
     if len(message) > max_chars:
         return Verdict(BLOCKED, INPUT_TOO_LONG)
-    matched = match_category(message)
+    matched = match_category(message, disabled)
     if matched:
         name, action = matched
         return Verdict(SUPPORT if action == rules.SUPPORT else BLOCKED, name)
+    if words and has_custom_word(message, words):
+        return Verdict(BLOCKED, CUSTOM_WORD)
     if is_greeting(message):
         return Verdict(GREETING)
     return Verdict(ALLOW)

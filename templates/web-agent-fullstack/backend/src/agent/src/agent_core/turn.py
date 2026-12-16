@@ -18,7 +18,15 @@ from strands.types.exceptions import MaxTokensReachedException
 
 from . import config as config_module
 from .agent import OutputGuardHook, build_agent
-from .config import AgentSettings, RuntimeConfig, load_settings, runtime_config, with_model
+from .config import (
+    AgentSettings,
+    GuardrailPolicy,
+    RuntimeConfig,
+    load_guardrail_policy,
+    load_settings,
+    runtime_config,
+    with_model,
+)
 from .memory import build_session_manager, forget_events_since, turn_start
 from .prompt import (
     CHANNELS,
@@ -198,15 +206,24 @@ def output_checker(settings: AgentSettings) -> OutputChecker:
     return OutputChecker([fixed_rules(settings.business_name), *FORMAT_RULES.values()])
 
 
-def _early_response(request: TurnRequest, config: RuntimeConfig, settings: AgentSettings) -> dict | None:
+def _guardrail_extra(result) -> dict:
+    """What the turn log records when the Bedrock guardrail blocked or masked something."""
+    return {"guardrail_intervened": True} if getattr(result, "stop_reason", None) == "guardrail_intervened" else {}
+
+
+def _early_response(
+    request: TurnRequest, config: RuntimeConfig, settings: AgentSettings, policy: GuardrailPolicy | None = None
+) -> dict | None:
     """The answer when the model must not be called, or None to call it."""
     if not settings.enabled:
         return make_response(STATUS_BLOCKED, "", blocked_category=AGENT_DISABLED)
-    verdict = check_input(request.prompt)
+    policy = policy or GuardrailPolicy()
+    options = {"disabled": policy.disabled_categories, "words": policy.words}
+    verdict = check_input(request.prompt, **options)
     if request.attachment_text and verdict.action not in (BLOCKED, SUPPORT):
         # What was read in a received file is checked like a typed message: an
         # instruction hidden in an image or document is blocked the same way.
-        read = check_input(request.attachment_text)
+        read = check_input(request.attachment_text, **options)
         if read.action in (BLOCKED, SUPPORT):
             verdict = read
     if verdict.action == GREETING and not request.attachment_kind:
@@ -218,16 +235,16 @@ def _early_response(request: TurnRequest, config: RuntimeConfig, settings: Agent
             EMPTY_INPUT: config_module.EMPTY_INPUT_MESSAGE,
             INPUT_TOO_LONG: config_module.INPUT_TOO_LONG_MESSAGE,
         }
-        return make_response(
-            STATUS_BLOCKED, messages.get(verdict.category, settings.refusal), blocked_category=verdict.category
-        )
+        refusal = policy.message or settings.refusal
+        return make_response(STATUS_BLOCKED, messages.get(verdict.category, refusal), blocked_category=verdict.category)
     return None
 
 
 def prepare_turn(request: TurnRequest) -> dict | PreparedTurn:
     config = runtime_config()
     settings = load_settings(config)
-    early = _early_response(request, config, settings)
+    policy = load_guardrail_policy(config)
+    early = _early_response(request, config, settings, policy)
     if early is not None:
         return early
     system_prompt = build_system_prompt(settings, request.channel, request.user_name)
@@ -238,7 +255,9 @@ def prepare_turn(request: TurnRequest) -> dict | PreparedTurn:
         build_session_manager(config, request.actor_id, request.session_id) if request.memory else None
     )
     model_config = with_model(config, settings)
-    agent = build_agent(model_config, tools.tools, session_manager, system_prompt=system_prompt.blocks, hooks=[guard])
+    agent = build_agent(
+        model_config, tools.tools, session_manager, system_prompt=system_prompt.blocks, hooks=[guard], policy=policy
+    )
     return PreparedTurn(
         request=request,
         settings=settings,
@@ -276,6 +295,7 @@ def run_turn(payload) -> dict:
             response = prepared
         else:
             result = prepared.agent(prepared.prompt)
+            extra = _guardrail_extra(result)
             response = finish_turn(prepared, _text(result), _usage(result))
     except MaxTokensReachedException:
         logger.warning("The answer hit MODEL_MAX_TOKENS")
@@ -357,6 +377,7 @@ async def stream_turn(payload) -> AsyncIterator[dict]:
             if guard.leaked:
                 prepared.guard.leak_reason = prepared.guard.leak_reason or "stream"
             text = _text(result) if result is not None else guard.text.strip()
+            extra = _guardrail_extra(result)
             response = finish_turn(prepared, text, _usage(result) if result is not None else None)
     except MaxTokensReachedException:
         logger.warning("The answer hit MODEL_MAX_TOKENS")

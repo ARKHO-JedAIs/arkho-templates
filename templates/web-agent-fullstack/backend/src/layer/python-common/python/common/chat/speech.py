@@ -16,6 +16,7 @@ import boto3
 from botocore.config import Config
 
 from . import usage, voice
+from .model_params import inference_config
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +79,7 @@ def narrate(text: str) -> str:
             modelId=NARRATION_MODEL_ID,
             system=[{"text": NARRATION_PROMPT}],
             messages=[{"role": "user", "content": [{"text": text}]}],
-            inferenceConfig={"maxTokens": NARRATION_MAX_TOKENS, "temperature": 0.4},
+            inferenceConfig=inference_config(NARRATION_MODEL_ID, NARRATION_MAX_TOKENS, 0.4),
         )
         blocks = response["output"]["message"]["content"]
         story = "".join(block.get("text", "") for block in blocks).strip()

@@ -60,6 +60,7 @@ ACTIONS = {
     "agent.model": "Cambiar modelo, respaldos, temperatura y tokens",
     "agent.settings": "Cambiar la memoria y el límite de respuestas del agente",
     "agent.tools": "Activar herramientas y cambiar parámetros de negocio",
+    "agent.guardrails": "Cambiar la protección del agente (guardrails) y publicar sus versiones",
     "access.manage": "Crear y editar roles y sus permisos",
 }
 

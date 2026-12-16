@@ -6,7 +6,7 @@ from strands.agent.conversation_manager import SlidingWindowConversationManager
 from strands.hooks import AfterModelCallEvent, BeforeInvocationEvent, BeforeToolCallEvent, HookProvider, HookRegistry
 from strands.models import BedrockModel, CacheConfig
 
-from .config import RuntimeConfig
+from .config import GuardrailPolicy, RuntimeConfig, accepts_sampling
 from .safety import OutputChecker
 
 logger = logging.getLogger(__name__)
@@ -14,14 +14,34 @@ logger = logging.getLogger(__name__)
 WINDOW_SIZE = 20
 
 
-def build_model(config: RuntimeConfig) -> BedrockModel:
+def guardrail_arguments(policy: GuardrailPolicy | None) -> dict:
+    """The BedrockModel arguments that apply the published guardrail version, or none.
+
+    ``guardrail_latest_message`` makes Bedrock judge only the newest user
+    message: without it a blocked message stays in the history and blocks every
+    later turn. ``guardrail_redact_input`` also replaces it there. The stream
+    is checked before it is released, so a blocked answer is never partly sent.
+    """
+    if policy is None or not policy.uses_guardrail:
+        return {}
+    return {
+        "guardrail_id": policy.guardrail_id,
+        "guardrail_version": policy.guardrail_version,
+        "guardrail_latest_message": True,
+        "guardrail_redact_input": True,
+        "guardrail_stream_processing_mode": "sync",
+    }
+
+
+def build_model(config: RuntimeConfig, policy: GuardrailPolicy | None = None) -> BedrockModel:
     """CacheConfig "auto" only caches when Strands knows the model supports it (Claude on Bedrock)."""
     return BedrockModel(
         model_id=config.model_id,
         region_name=config.region,
         max_tokens=config.max_tokens,
-        temperature=config.temperature,
+        **({"temperature": config.temperature} if accepts_sampling(config.model_id) else {}),
         cache_config=CacheConfig(strategy="auto"),
+        **guardrail_arguments(policy),
     )
 
 
@@ -79,12 +99,14 @@ class OutputGuardHook(HookProvider):
         ]
 
 
-def build_agent(config: RuntimeConfig, tools: list, session_manager=None, *, system_prompt, hooks=()) -> Agent:
+def build_agent(
+    config: RuntimeConfig, tools: list, session_manager=None, *, system_prompt, hooks=(), policy=None
+) -> Agent:
     """``callback_handler=None`` because the default handler prints every token
     to stdout, which on AgentCore and Lambda is CloudWatch: the customers'
     messages and answers would end up in the logs."""
     return Agent(
-        model=build_model(config),
+        model=build_model(config, policy),
         system_prompt=system_prompt,
         tools=tools,
         callback_handler=None,

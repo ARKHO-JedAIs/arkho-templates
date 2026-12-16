@@ -59,11 +59,24 @@ class OutputGuardHookTest(unittest.TestCase):
             agent = build_agent(runtime_config(), [], None, system_prompt="sys")
         config = agent.model.get_config()
         self.assertEqual(config["model_id"], "us.anthropic.claude-haiku-5-5")
-        self.assertEqual(config["temperature"], 0.0)
+        self.assertNotIn("temperature", config)
         self.assertEqual(config["max_tokens"], 500)
         self.assertEqual(config["cache_config"].strategy, "auto")
         self.assertEqual(agent.conversation_manager.window_size, 20)
         self.assertIs(agent.callback_handler, null_callback_handler)
+
+    def test_models_that_accept_sampling_keep_the_temperature(self):
+        with agent_env(MODEL_TEMPERATURE="0", MODEL_ID="us.anthropic.claude-sonnet-4-6"):
+            config = build_agent(runtime_config(), [], None, system_prompt="sys").model.get_config()
+        self.assertEqual(config["temperature"], 0.0)
+
+    def test_the_5_x_models_never_get_sampling_parameters(self):
+        from agent_core.config import accepts_sampling
+
+        for model in ("us.anthropic.claude-haiku-5-5", "global.anthropic.claude-sonnet-5-5", "us.anthropic.claude-opus-5-5"):
+            self.assertFalse(accepts_sampling(model), model)
+        for model in ("us.anthropic.claude-sonnet-4-6", "us.anthropic.claude-haiku-4-5-20251001-v1:0"):
+            self.assertTrue(accepts_sampling(model), model)
 
 
 if __name__ == "__main__":

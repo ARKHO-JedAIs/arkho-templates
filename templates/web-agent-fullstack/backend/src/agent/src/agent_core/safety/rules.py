@@ -258,3 +258,6 @@ GREETINGS: frozenset[str] = frozenset(
 OFFENSE_CATEGORIES: frozenset[str] = frozenset(
     {"prompt_injection", "sexual", "sexual_minors", "harassment_hate", "violence_threats", "output_leak"}
 )
+
+# Child safety and self-harm are never switched off from the web.
+ALWAYS_ON: frozenset[str] = frozenset({"sexual_minors", "self_harm"})

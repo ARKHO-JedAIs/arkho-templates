@@ -79,6 +79,7 @@ class RuntimeConfig:
     summaries_namespace: str
     business_api_url: str
     max_tool_iterations: int
+    guardrail_parameter_name: str = ""
 
     @property
     def memory_enabled(self) -> bool:
@@ -108,6 +109,7 @@ def runtime_config() -> RuntimeConfig:
         or DEFAULT_SUMMARIES_NAMESPACE,
         business_api_url=os.environ.get("AGENT_BUSINESS_API_URL", "").strip(),
         max_tool_iterations=_env_int("AGENT_MAX_TOOL_ITERATIONS", 6),
+        guardrail_parameter_name=os.environ.get("AGENT_GUARDRAIL_PARAMETER_NAME", "").strip(),
     )
 
 
@@ -282,7 +284,16 @@ def load_settings(config: RuntimeConfig, clock=time.monotonic) -> AgentSettings:
 def clear_settings_cache() -> None:
     with _cache_lock:
         _cache.update({"name": None, "settings": None, "expires": 0.0})
+        _guardrail_cache.update({"name": None, "policy": None, "expires": 0.0})
     _prompt_versions.clear()
+
+
+NO_SAMPLING = re.compile(r"claude-(haiku|sonnet|opus)-5")
+
+
+def accepts_sampling(model_id: str) -> bool:
+    # The 5.x Claude models reject temperature and topP with a ValidationException.
+    return not NO_SAMPLING.search(model_id or "")
 
 
 def with_model(config: RuntimeConfig, settings: AgentSettings) -> RuntimeConfig:
@@ -295,3 +306,90 @@ def with_model(config: RuntimeConfig, settings: AgentSettings) -> RuntimeConfig:
     if settings.max_tokens is not None:
         changes["max_tokens"] = settings.max_tokens
     return replace(config, **changes) if changes else config
+
+
+PROTECTION_PROMPT = "prompt"
+PROTECTION_AWS = "aws"
+# The switchable pre-filter categories (child safety and self-harm are not in the list).
+SWITCHABLE_CATEGORIES = ("prompt_injection", "harassment_hate", "sexual", "violence_threats")
+
+
+@dataclass(frozen=True)
+class GuardrailPolicy:
+    """How the agent is protected, from the Guardrails tab (``agent-guardrails`` parameter)."""
+
+    mode: str = PROTECTION_PROMPT
+    disabled_categories: frozenset = frozenset()
+    words: tuple = ()
+    message: str = ""
+    guardrail_id: str = ""
+    guardrail_version: str = ""
+
+    @property
+    def uses_guardrail(self) -> bool:
+        return self.mode == PROTECTION_AWS and bool(self.guardrail_id and self.guardrail_version)
+
+
+_guardrail_cache: dict = {"name": None, "policy": None, "expires": 0.0}
+
+
+def parse_guardrail_policy(raw: str) -> GuardrailPolicy:
+    """The policy in the parameter JSON; anything missing or invalid keeps the by-prompt defaults."""
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        logger.warning("The guardrail parameter is not valid JSON, using the by-prompt defaults")
+        return GuardrailPolicy()
+    if not isinstance(data, dict):
+        return GuardrailPolicy()
+    aws = data.get("aws") if isinstance(data.get("aws"), dict) else {}
+    guardrail_id = str(aws.get("guardrailId") or "").strip()
+    version = str(aws.get("activeVersion") or "").strip()
+    if data.get("mode") == PROTECTION_AWS:
+        if guardrail_id and version:
+            # Bedrock covers the switchable categories; the pre-filter keeps only what is never switched off.
+            return GuardrailPolicy(
+                mode=PROTECTION_AWS,
+                disabled_categories=frozenset(SWITCHABLE_CATEGORIES),
+                guardrail_id=guardrail_id,
+                guardrail_version=version,
+            )
+        logger.warning("The protection type is the guardrail but no version is published: using the by-prompt rules")
+    prompt = data.get("prompt") if isinstance(data.get("prompt"), dict) else {}
+    filters = prompt.get("filters") if isinstance(prompt.get("filters"), dict) else {}
+    words = prompt.get("words") if isinstance(prompt.get("words"), list) else []
+    message = prompt.get("message")
+    return GuardrailPolicy(
+        disabled_categories=frozenset(key for key in SWITCHABLE_CATEGORIES if filters.get(key) is False),
+        words=tuple(word.strip() for word in words if isinstance(word, str) and word.strip()),
+        message=message.strip() if isinstance(message, str) else "",
+    )
+
+
+def load_guardrail_policy(config: RuntimeConfig, clock=time.monotonic) -> GuardrailPolicy:
+    """The protection policy, from a 60 s in-process cache or SSM; the by-prompt defaults when unavailable."""
+    name = config.guardrail_parameter_name
+    if not name:
+        return GuardrailPolicy()
+    now = clock()
+    with _cache_lock:
+        cached = _guardrail_cache
+        if cached["name"] == name and cached["policy"] is not None and now < cached["expires"]:
+            return cached["policy"]
+    try:
+        raw = _ssm_client(config.region).get_parameter(Name=name)["Parameter"]["Value"]
+        policy = parse_guardrail_policy(raw)
+    except Exception:  # noqa: BLE001
+        logger.exception("Could not read the guardrail parameter %s, using the last known or default policy", name)
+        with _cache_lock:
+            if _guardrail_cache["name"] == name and _guardrail_cache["policy"] is not None:
+                return _guardrail_cache["policy"]
+        policy = GuardrailPolicy()
+    with _cache_lock:
+        _guardrail_cache.update({"name": name, "policy": policy, "expires": now + SETTINGS_TTL_SECONDS})
+    return policy
+
+
+def clear_guardrail_cache() -> None:
+    with _cache_lock:
+        _guardrail_cache.update({"name": None, "policy": None, "expires": 0.0})
