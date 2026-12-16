@@ -9,6 +9,7 @@ import {
   History,
   MessageSquareText,
   ScrollText,
+  ShieldCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -33,6 +34,7 @@ import {
   publishDraft,
   saveDraft,
 } from './agentConfigService';
+import { GuardrailsPanel } from './components/GuardrailsPanel';
 import { ModelPanel } from './components/ModelPanel';
 import { SettingsPanel } from './components/SettingsPanel';
 import { ParametersPanel } from './components/ParametersPanel';
@@ -49,7 +51,8 @@ import {
   type AgentConfigState,
 } from './types';
 
-type Tab = 'instructions' | 'messages' | 'parameters' | 'model' | 'settings' | 'history';
+type Tab =
+  'instructions' | 'messages' | 'parameters' | 'model' | 'settings' | 'guardrails' | 'history';
 
 const TABS: { id: Tab; label: string; icon: typeof ScrollText }[] = [
   { id: 'instructions', label: 'Instrucciones', icon: ScrollText },
@@ -57,6 +60,7 @@ const TABS: { id: Tab; label: string; icon: typeof ScrollText }[] = [
   { id: 'parameters', label: 'Parámetros', icon: Braces },
   { id: 'model', label: 'Modelo', icon: Cpu },
   { id: 'settings', label: 'Memoria y límites', icon: Brain },
+  { id: 'guardrails', label: 'Guardrails', icon: ShieldCheck },
   { id: 'history', label: 'Historial', icon: History },
 ];
 
@@ -442,6 +446,8 @@ export function AgentConfigPage() {
       )}
 
       {tab === 'settings' && <SettingsPanel />}
+
+      {tab === 'guardrails' && <GuardrailsPanel />}
 
       {tab === 'history' && (
         <VersionHistory current={published.version} onRestored={load} onError={handleError} />

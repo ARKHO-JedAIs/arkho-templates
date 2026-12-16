@@ -30,7 +30,7 @@ const API_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 
 // Mock mode has no backend: the same defaults the seed writes, so the demo shows what a real deploy would.
 const MOCK_ACTIONS: Record<string, string[]> = {
-  developer: ['agent.edit', 'agent.publish', 'agent.settings', 'access.manage'],
+  developer: ['agent.edit', 'agent.publish', 'agent.settings', 'agent.guardrails', 'access.manage'],
   admin: ['access.manage'],
 };
 
