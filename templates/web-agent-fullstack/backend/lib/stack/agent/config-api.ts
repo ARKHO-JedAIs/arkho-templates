@@ -60,6 +60,7 @@ const GUARDRAIL_ROUTES = [
   { path: '/admin/agent/guardrails/versions/{version}', method: 'GET' },
   { path: '/admin/agent/guardrails/test', method: 'POST' },
   { path: '/admin/agent/guardrails', method: 'DELETE' },
+  { path: '/admin/agent/guardrails/versions/{version}', method: 'DELETE' },
 ];
 
 /**

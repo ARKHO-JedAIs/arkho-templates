@@ -78,6 +78,11 @@ class FakeBedrock:
     def delete_guardrail(self, **kwargs):
         if not self.guardrail:
             raise FakeClientError("ResourceNotFoundException")
+        version = kwargs.get("guardrailVersion")
+        if version:
+            self.versions = [item for item in self.versions if str(item[0]) != version]
+            self.deleted.append(f"{kwargs['guardrailIdentifier']}:{version}")
+            return
         self.deleted.append(kwargs["guardrailIdentifier"])
         self.guardrail = None
         self.versions = []
@@ -252,6 +257,53 @@ class GuardrailsAdminTest(unittest.TestCase):
         self.bedrock.delete_guardrail = mock.MagicMock(side_effect=FakeClientError("ResourceNotFoundException"))
         self.assertEqual(call(self.module, "DELETE", BASE)[0], 200)
         self.assertEqual(self.stored["aws"]["guardrailId"], "")
+
+    def publish_versions(self, count):
+        self.save_draft()
+        for _ in range(count):
+            call(self.module, "POST", f"{BASE}/publish", {})
+
+    def delete_version(self, version, body=None, groups="developer"):
+        return call(self.module, "DELETE", VERSION_ROUTE, body, groups=groups, path={"version": version})
+
+    def test_a_version_not_in_use_is_deleted_and_the_rest_stay(self):
+        self.publish_versions(2)
+        status, data, _ = self.delete_version("1")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.bedrock.deleted, ["gr-1:1"])
+        self.assertEqual([item["version"] for item in data["versions"]], ["2"])
+        self.assertEqual(self.stored["aws"]["activeVersion"], "2")
+
+    def test_the_version_in_use_needs_another_one_to_take_its_place(self):
+        self.publish_versions(2)
+        status, _, _ = self.delete_version("2")
+        self.assertEqual(status, 422)
+        self.assertEqual(self.delete_version("2", {"replaceWith": "2"})[0], 422)
+        self.assertEqual(self.delete_version("2", {"replaceWith": "9"})[0], 422)
+        self.assertEqual(self.bedrock.deleted, [])
+
+    def test_the_version_in_use_is_replaced_before_it_is_deleted(self):
+        self.publish_versions(2)
+        status, data, _ = self.delete_version("2", {"replaceWith": "1"})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.stored["aws"]["activeVersion"], "1")
+        self.assertEqual(self.bedrock.deleted, ["gr-1:2"])
+        self.assertEqual([item["version"] for item in data["versions"]], ["1"])
+
+    def test_the_only_version_cannot_be_deleted_on_its_own(self):
+        self.publish_versions(1)
+        status, _, _ = self.delete_version("1", {"replaceWith": "1"})
+        self.assertEqual(status, 409)
+        self.assertEqual(self.bedrock.deleted, [])
+
+    def test_deleting_a_version_that_does_not_exist_is_a_404(self):
+        self.publish_versions(2)
+        self.assertEqual(self.delete_version("7")[0], 404)
+
+    def test_only_who_can_change_the_guardrails_can_delete_a_version(self):
+        self.publish_versions(2)
+        self.assertEqual(self.delete_version("1", groups="viewer")[0], 403)
+        self.assertEqual(self.bedrock.deleted, [])
 
     def test_only_who_can_change_the_guardrails_can_delete_one(self):
         self.save_draft()

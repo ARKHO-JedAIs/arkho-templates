@@ -7,6 +7,7 @@
     POST /admin/agent/guardrails/rollback            {version}: use an older version
     GET  /admin/agent/guardrails/versions/{version}  what one version contains
     POST /admin/agent/guardrails/test                {text, source?, version?}: try a message
+    DELETE /admin/agent/guardrails/versions/{version} {replaceWith?}: delete one version (the one in use needs another to take its place)
     DELETE /admin/agent/guardrails                   delete the Bedrock guardrail and every version, and go back to by-prompt
 
 Reading needs the `agent` page; changing needs `agent.guardrails`. The
@@ -262,6 +263,31 @@ def delete_guardrail(event: dict) -> dict:
     return {"settings": settings, "exists": False, "draft": default_config(), "versions": [], "hasChanges": False}
 
 
+def delete_version(event: dict) -> dict:
+    version = str((event.get("pathParameters") or {}).get("version") or "")
+    settings = guardrail_settings.read(force=True)
+    guardrail_id = find_guardrail_id(settings)
+    published = [item["version"] for item in list_versions(guardrail_id)] if guardrail_id else []
+    if version not in published:
+        raise ApiError(404, "NOT_FOUND", "That version does not exist")
+    others = [item for item in published if item != version]
+    if not others:
+        raise ApiError(409, "CONFLICT", "It is the only version: delete the guardrail instead")
+    if version == settings["aws"]["activeVersion"]:
+        replacement = str(body_of(event).get("replaceWith") or "").strip()
+        if replacement not in others:
+            raise ApiError(422, "VALIDATION_ERROR", "Choose another version to use in its place")
+        # The agent switches first, so it never points at a version that is gone.
+        settings = guardrail_settings.merge(settings, {"aws": {"activeVersion": replacement}})
+        guardrail_settings.write(settings)
+    try:
+        client("bedrock").delete_guardrail(guardrailIdentifier=guardrail_id, guardrailVersion=version)
+    except ClientError as error:
+        raise bedrock_error(error) from error
+    logger.info(json.dumps({"audit": "guardrail-version-delete", "actor": actor(event), "version": version}))
+    return overview(settings)
+
+
 def run_test(event: dict) -> dict:
     body = body_of(event)
     text = body.get("text")
@@ -308,6 +334,7 @@ WRITE_ROUTES = {
     ("POST", "/admin/agent/guardrails/rollback"): rollback,
     ("POST", "/admin/agent/guardrails/test"): run_test,
     ("DELETE", "/admin/agent/guardrails"): delete_guardrail,
+    ("DELETE", "/admin/agent/guardrails/versions/{version}"): delete_version,
 }
 
 

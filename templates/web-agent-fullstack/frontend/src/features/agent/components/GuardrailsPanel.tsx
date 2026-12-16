@@ -17,6 +17,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useCan } from '@/lib/access/permissions';
 import {
   deleteGuardrail,
+  deleteGuardrailVersion,
   fetchGuardrailVersion,
   fetchGuardrails,
   publishGuardrail,
@@ -30,6 +31,7 @@ import {
   type PromptProtection,
 } from '../guardrailsService';
 import { AwsGuardrailCards } from './AwsGuardrailCards';
+import { DeleteVersionDialog } from './DeleteVersionDialog';
 import { CARD_CLASS } from './GuardrailParts';
 import { GuardrailVersions } from './GuardrailVersions';
 import { PromptProtectionCards } from './PromptProtectionCards';
@@ -71,6 +73,7 @@ export function GuardrailsPanel() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [removingVersion, setRemovingVersion] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -170,6 +173,21 @@ export function GuardrailsPanel() {
     }
   };
 
+  const removeVersion = async (replaceWith?: string) => {
+    const version = removingVersion;
+    if (!version) return;
+    try {
+      await run(
+        () => deleteGuardrailVersion(version, replaceWith),
+        `Versión ${version} eliminada.`
+      );
+    } catch {
+      // run already showed the reason
+    } finally {
+      setRemovingVersion(null);
+    }
+  };
+
   const canUseAws = activeVersion !== '';
 
   return (
@@ -246,6 +264,7 @@ export function GuardrailsPanel() {
             onSaveDraft={() => void saveDraft()}
             onPublish={comment => void publish(comment)}
             onUse={version => void switchVersion(version)}
+            onDelete={setRemovingVersion}
             loadVersion={fetchGuardrailVersion}
           />
           {canEdit && overview.exists && (
@@ -268,6 +287,19 @@ export function GuardrailsPanel() {
           )}
         </div>
       )}
+      <DeleteVersionDialog
+        key={removingVersion ?? 'closed'}
+        version={removingVersion}
+        versions={overview.versions}
+        activeVersion={activeVersion}
+        busy={busy}
+        onCancel={() => setRemovingVersion(null)}
+        onConfirm={replaceWith => void removeVersion(replaceWith)}
+        onDeleteGuardrail={() => {
+          setRemovingVersion(null);
+          void removeGuardrail();
+        }}
+      />
       <AlertDialog open={deleting} onOpenChange={open => !open && setDeleting(false)}>
         <AlertDialogContent>
           <AlertDialogHeader>
