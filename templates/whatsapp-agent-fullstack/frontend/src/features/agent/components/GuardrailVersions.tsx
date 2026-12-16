@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Eye, EyeOff, RotateCcw, Save, Upload } from 'lucide-react';
+import { Eye, EyeOff, RotateCcw, Save, Trash2, Upload } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -60,6 +60,7 @@ interface GuardrailVersionsProps {
   onSaveDraft: () => void;
   onPublish: (comment: string) => void;
   onUse: (version: string) => void;
+  onDelete: (version: string) => void;
   loadVersion: (version: string) => Promise<GuardrailConfig>;
 }
 
@@ -74,6 +75,7 @@ export function GuardrailVersions({
   onSaveDraft,
   onPublish,
   onUse,
+  onDelete,
   loadVersion,
 }: GuardrailVersionsProps) {
   const [comment, setComment] = useState('');
@@ -180,6 +182,18 @@ export function GuardrailVersions({
                     >
                       <RotateCcw className='mr-2 h-4 w-4' />
                       Usar esta versión
+                    </Button>
+                  )}
+                  {canEdit && (
+                    <Button
+                      variant='ghost'
+                      size='icon'
+                      aria-label={`Eliminar la versión ${item.version}`}
+                      title='Eliminar versión'
+                      disabled={busy}
+                      onClick={() => onDelete(item.version)}
+                    >
+                      <Trash2 className='h-4 w-4 text-destructive' />
                     </Button>
                   )}
                 </div>

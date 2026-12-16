@@ -286,6 +286,32 @@ export async function rollbackGuardrail(version: string): Promise<GuardrailOverv
   return call('/rollback', send('POST', { version }), 'No se pudo cambiar de versión');
 }
 
+export async function deleteGuardrailVersion(
+  version: string,
+  replaceWith?: string
+): Promise<GuardrailOverview> {
+  if (isMockAuth) {
+    if (!mock.versions.some(item => item.version === version)) {
+      throw new Error('Esa versión no existe.');
+    }
+    const others = mock.versions.filter(item => item.version !== version);
+    if (others.length === 0) throw new Error('Es la única versión: elimina el guardrail.');
+    if (version === mock.settings.aws.activeVersion) {
+      if (!replaceWith || !others.some(item => item.version === replaceWith)) {
+        throw new Error('Elige otra versión para usar en su lugar.');
+      }
+      mock.settings.aws.activeVersion = replaceWith;
+    }
+    mock.versions = others;
+    return mockOverview();
+  }
+  return call(
+    `/versions/${encodeURIComponent(version)}`,
+    send('DELETE', replaceWith ? { replaceWith } : {}),
+    'No se pudo eliminar la versión'
+  );
+}
+
 export async function deleteGuardrail(): Promise<GuardrailOverview> {
   if (isMockAuth) {
     mock.exists = false;

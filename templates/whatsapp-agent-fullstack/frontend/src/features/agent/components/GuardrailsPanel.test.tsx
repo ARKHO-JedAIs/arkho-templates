@@ -186,6 +186,71 @@ describe('GuardrailsPanel - Guardrails AWS', () => {
     expect(screen.queryByRole('button', { name: /eliminar guardrail/i })).toBeNull();
   });
 
+  describe('deleting a version', () => {
+    const publishWith = async (filter: RegExp, comment: string, label: string) => {
+      fireEvent.click(switchOf(filter));
+      fireEvent.click(screen.getByRole('button', { name: /guardar borrador/i }));
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: /publicar versión/i }).hasAttribute('disabled')
+        ).toBe(false)
+      );
+      fireEvent.change(screen.getByLabelText('Comentario de la versión'), {
+        target: { value: comment },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /publicar versión/i }));
+      await screen.findByText(label);
+    };
+
+    const twoVersions = async () => {
+      render(<GuardrailsPanel />);
+      await chooseType(/Guardrails AWS/);
+      await screen.findByRole('heading', { name: 'Versiones' });
+      await publishWith(/conducta indebida/i, 'primera', 'v1');
+      await publishWith(/ataques al prompt/i, 'segunda', 'v2');
+    };
+
+    it('deletes a version that is not in use after confirming', async () => {
+      await twoVersions();
+      fireEvent.click(screen.getByRole('button', { name: 'Eliminar la versión 1' }));
+      const dialog = await screen.findByRole('alertdialog');
+      expect(within(dialog).getByText(/se borrará la versión 1/i)).toBeTruthy();
+      expect(within(dialog).queryByLabelText('Usar en su lugar')).toBeNull();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Versión 1 eliminada.'));
+      expect(screen.queryByText('v1')).toBeNull();
+      expect(screen.getByText('v2')).toBeTruthy();
+    });
+
+    it('asks which version takes its place before deleting the one in use', async () => {
+      await twoVersions();
+      fireEvent.click(screen.getByRole('button', { name: 'Eliminar la versión 2' }));
+      const dialog = await screen.findByRole('alertdialog');
+      expect(within(dialog).getByText(/está en uso/i)).toBeTruthy();
+      const replacement = within(dialog).getByLabelText('Usar en su lugar') as HTMLSelectElement;
+      expect(replacement.value).toBe('1');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cambiar y eliminar' }));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Versión 2 eliminada.'));
+      expect(screen.queryByText('v2')).toBeNull();
+      expect(screen.getByText('En uso')).toBeTruthy();
+    });
+
+    it('says the whole guardrail goes when it is the only version', async () => {
+      render(<GuardrailsPanel />);
+      await chooseType(/Guardrails AWS/);
+      await screen.findByRole('heading', { name: 'Versiones' });
+      await publishWith(/conducta indebida/i, 'única', 'v1');
+      fireEvent.click(screen.getByRole('button', { name: 'Eliminar la versión 1' }));
+      const dialog = await screen.findByRole('alertdialog');
+      expect(within(dialog).getByText('¿Eliminar el guardrail completo?')).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Eliminar guardrail' }));
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('Guardrail eliminado'))
+      );
+      expect((screen.getByLabelText('Tipo') as HTMLSelectElement).value).toBe('prompt');
+    });
+  });
+
   it('refuses to save a draft with nothing on', async () => {
     render(<GuardrailsPanel />);
     await chooseType(/Guardrails AWS/);
