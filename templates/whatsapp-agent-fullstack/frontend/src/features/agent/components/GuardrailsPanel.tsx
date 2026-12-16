@@ -1,11 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useCan } from '@/lib/access/permissions';
 import {
+  deleteGuardrail,
   fetchGuardrailVersion,
   fetchGuardrails,
   publishGuardrail,
@@ -59,6 +70,7 @@ export function GuardrailsPanel() {
   const [draft, setDraft] = useState<GuardrailConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -148,6 +160,16 @@ export function GuardrailsPanel() {
       () => undefined
     );
 
+  const removeGuardrail = async () => {
+    try {
+      await run(() => deleteGuardrail(), 'Guardrail eliminado. El agente usa «Por prompt».', true);
+      setView('prompt');
+      setDeleting(false);
+    } catch {
+      setDeleting(false);
+    }
+  };
+
   const canUseAws = activeVersion !== '';
 
   return (
@@ -226,8 +248,43 @@ export function GuardrailsPanel() {
             onUse={version => void switchVersion(version)}
             loadVersion={fetchGuardrailVersion}
           />
+          {canEdit && overview.exists && (
+            <section className={`${CARD_CLASS} lg:col-span-2`}>
+              <div>
+                <h2 className='text-base font-semibold text-foreground'>
+                  Eliminar guardrail de AWS
+                </h2>
+                <p className='text-xs text-muted-foreground'>
+                  Borra el guardrail y todas sus versiones en AWS. Si el agente lo usa, vuelve a
+                  «Por prompt». No se puede deshacer; podrás crear uno nuevo cuando quieras.
+                </p>
+              </div>
+              <div>
+                <Button variant='destructive' disabled={busy} onClick={() => setDeleting(true)}>
+                  Eliminar guardrail
+                </Button>
+              </div>
+            </section>
+          )}
         </div>
       )}
+      <AlertDialog open={deleting} onOpenChange={open => !open && setDeleting(false)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar el guardrail de AWS?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Se borran el guardrail y todas sus versiones. El agente pasa a usar «Por prompt» en
+              menos de un minuto. No se puede deshacer.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void removeGuardrail()} disabled={busy}>
+              Eliminar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

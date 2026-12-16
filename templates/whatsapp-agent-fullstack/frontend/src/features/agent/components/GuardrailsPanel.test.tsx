@@ -156,6 +156,36 @@ describe('GuardrailsPanel - Guardrails AWS', () => {
     expect(screen.queryByRole('button', { name: /usar este tipo/i })).toBeNull();
   });
 
+  it('deletes the guardrail after confirming and goes back to by prompt', async () => {
+    render(<GuardrailsPanel />);
+    await chooseType(/Guardrails AWS/);
+    await screen.findByRole('heading', { name: 'Versiones' });
+    expect(screen.queryByRole('button', { name: /eliminar guardrail/i })).toBeNull();
+
+    fireEvent.click(switchOf(/conducta indebida/i));
+    fireEvent.click(screen.getByRole('button', { name: /guardar borrador/i }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Borrador guardado.'));
+    fireEvent.click(screen.getByRole('button', { name: /publicar versión/i }));
+    await screen.findByText('v1');
+    fireEvent.click(screen.getByRole('button', { name: /usar este tipo/i }));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('Guardrails AWS'))
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /eliminar guardrail/i }));
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('Guardrail eliminado'))
+    );
+    expect((screen.getByLabelText('Tipo') as HTMLSelectElement).value).toBe('prompt');
+
+    await chooseType(/Guardrails AWS/);
+    await screen.findByRole('heading', { name: 'Versiones' });
+    expect(screen.getByText(/todavía no hay un borrador guardado/i)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /eliminar guardrail/i })).toBeNull();
+  });
+
   it('refuses to save a draft with nothing on', async () => {
     render(<GuardrailsPanel />);
     await chooseType(/Guardrails AWS/);
