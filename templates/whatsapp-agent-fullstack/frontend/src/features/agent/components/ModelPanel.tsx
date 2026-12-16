@@ -3,6 +3,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { fetchModels } from '../agentConfigService';
+import { acceptsSampling } from '../modelCapabilities';
 import type { AgentModel, ModelOption } from '../types';
 
 interface ModelPanelProps {
@@ -33,6 +34,7 @@ export function ModelPanel({ model, onChange }: ModelPanelProps) {
     ? models
     : [{ id: model.id, name: model.id }, ...models];
   const set = (changes: Partial<AgentModel>) => onChange({ ...model, ...changes });
+  const sampling = acceptsSampling(model.id);
 
   return (
     <div className='grid max-w-3xl gap-5'>
@@ -56,28 +58,34 @@ export function ModelPanel({ model, onChange }: ModelPanelProps) {
         </select>
       </div>
 
-      <div className='flex flex-col gap-1.5'>
-        <div className='flex items-baseline justify-between'>
-          <Label htmlFor='agent-temperature'>Temperatura</Label>
-          <span className='text-sm tabular-nums text-foreground'>
-            {model.temperature.toFixed(2)}
-          </span>
+      {sampling ? (
+        <div className='flex flex-col gap-1.5'>
+          <div className='flex items-baseline justify-between'>
+            <Label htmlFor='agent-temperature'>Temperatura</Label>
+            <span className='text-sm tabular-nums text-foreground'>
+              {model.temperature.toFixed(2)}
+            </span>
+          </div>
+          <p className='-mt-1 text-xs text-muted-foreground'>
+            Más baja, respuestas más precisas y repetibles (recomendado para datos de la operación).
+            Más alta, más variadas.
+          </p>
+          <input
+            id='agent-temperature'
+            type='range'
+            min={0}
+            max={1}
+            step={0.05}
+            value={model.temperature}
+            onChange={e => set({ temperature: Number(e.target.value) })}
+            className='accent-primary'
+          />
         </div>
-        <p className='-mt-1 text-xs text-muted-foreground'>
-          Más baja, respuestas más precisas y repetibles (recomendado para datos de la operación).
-          Más alta, más variadas.
+      ) : (
+        <p className='rounded-xl border border-border p-4 text-xs text-muted-foreground'>
+          Este modelo ajusta solo la variedad de sus respuestas: no admite temperatura ni Top P.
         </p>
-        <input
-          id='agent-temperature'
-          type='range'
-          min={0}
-          max={1}
-          step={0.05}
-          value={model.temperature}
-          onChange={e => set({ temperature: Number(e.target.value) })}
-          className='accent-primary'
-        />
-      </div>
+      )}
 
       <div className='flex flex-col gap-1.5'>
         <Label htmlFor='agent-max-tokens'>Largo máximo de la respuesta (tokens)</Label>
@@ -97,33 +105,35 @@ export function ModelPanel({ model, onChange }: ModelPanelProps) {
         />
       </div>
 
-      <div className='flex flex-col gap-2 rounded-xl border border-border p-4'>
-        <div className='flex items-center justify-between gap-4'>
-          <div>
-            <p className='text-sm font-medium text-foreground'>Top P (avanzado)</p>
-            <p className='text-xs text-muted-foreground'>
-              Otra forma de controlar la variedad. Anthropic recomienda ajustar la temperatura o el
-              Top P, no ambos; déjalo apagado si no lo necesitas.
-            </p>
+      {sampling && (
+        <div className='flex flex-col gap-2 rounded-xl border border-border p-4'>
+          <div className='flex items-center justify-between gap-4'>
+            <div>
+              <p className='text-sm font-medium text-foreground'>Top P (avanzado)</p>
+              <p className='text-xs text-muted-foreground'>
+                Otra forma de controlar la variedad. Anthropic recomienda ajustar la temperatura o
+                el Top P, no ambos; déjalo apagado si no lo necesitas.
+              </p>
+            </div>
+            <Switch
+              checked={model.topP !== null}
+              onCheckedChange={checked => set({ topP: checked ? 0.9 : null })}
+            />
           </div>
-          <Switch
-            checked={model.topP !== null}
-            onCheckedChange={checked => set({ topP: checked ? 0.9 : null })}
-          />
+          {model.topP !== null && (
+            <Input
+              aria-label='Top P'
+              type='number'
+              min={0.05}
+              max={1}
+              step={0.05}
+              value={model.topP}
+              onChange={e => set({ topP: Number(e.target.value) })}
+              className='max-w-40'
+            />
+          )}
         </div>
-        {model.topP !== null && (
-          <Input
-            aria-label='Top P'
-            type='number'
-            min={0.05}
-            max={1}
-            step={0.05}
-            value={model.topP}
-            onChange={e => set({ topP: Number(e.target.value) })}
-            className='max-w-40'
-          />
-        )}
-      </div>
+      )}
     </div>
   );
 }
