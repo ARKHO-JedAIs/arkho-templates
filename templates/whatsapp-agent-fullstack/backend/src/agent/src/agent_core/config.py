@@ -315,6 +315,14 @@ def with_model(config: RuntimeConfig, settings: AgentSettings) -> RuntimeConfig:
     return replace(config, **changes) if changes else config
 
 
+NO_SAMPLING = re.compile(r"claude-(haiku|sonnet|opus)-5")
+
+
+def accepts_sampling(model_id: str) -> bool:
+    # The 5.x Claude models reject temperature and topP with a ValidationException.
+    return not NO_SAMPLING.search(model_id or "")
+
+
 PROTECTION_PROMPT = "prompt"
 PROTECTION_AWS = "aws"
 # The switchable pre-filter categories (child safety and self-harm are not in the list).

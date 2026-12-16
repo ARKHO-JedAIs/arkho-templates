@@ -19,6 +19,7 @@ from botocore.config import Config
 
 from common import get_logger
 from common.whatsapp import media, usage
+from .model_params import inference_config
 
 logger = get_logger(__name__)
 
@@ -122,7 +123,7 @@ def read(key: str, mime_type: str, question: str = "", filename: str = "") -> st
     response = _runtime().converse(
         modelId=VISION_MODEL_ID,
         messages=[{"role": "user", "content": content}],
-        inferenceConfig={"maxTokens": MAX_TOKENS, "temperature": 0},
+        inferenceConfig=inference_config(VISION_MODEL_ID, MAX_TOKENS, 0),
     )
     usage.record(kind, model=VISION_MODEL_ID, **usage.tokens_of(response.get("usage")))
     text = "".join(block.get("text", "") for block in response["output"]["message"]["content"]).strip()

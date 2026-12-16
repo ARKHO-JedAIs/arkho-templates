@@ -234,6 +234,12 @@ The Guardrails tab picks how the agent is protected; the choice lives in the
 If the parameter is missing, unreadable, or names the guardrail without a
 published version, the agent falls back to the by-prompt rules.
 
+The tab can also delete the guardrail (`DELETE /admin/agent/guardrails`, permission
+`agent.guardrails`): Bedrock removes it with every version, the protection type goes back to
+by prompt and the stored guardrail id and version are cleared. A new draft save creates a fresh
+guardrail. CloudFormation does not own it, so `cdk destroy` leaves it behind: delete it from the
+tab first.
+
 ## Safety layers (by prompt)
 
 1. **Pre-filter** (`safety/prefilter.py`, rules in `safety/rules.py`): runs

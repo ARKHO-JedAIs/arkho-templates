@@ -7,6 +7,7 @@
     POST /admin/agent/guardrails/rollback            {version}: use an older version
     GET  /admin/agent/guardrails/versions/{version}  what one version contains
     POST /admin/agent/guardrails/test                {text, source?, version?}: try a message
+    DELETE /admin/agent/guardrails                   delete the Bedrock guardrail and every version, and go back to by-prompt
 
 Reading needs the `agent` page; changing needs `agent.guardrails`. The
 protection type, the pre-filter switches and the version in use live in one
@@ -243,6 +244,24 @@ def version_detail(event: dict) -> dict:
         raise bedrock_error(error) from error
 
 
+def delete_guardrail(event: dict) -> dict:
+    settings = guardrail_settings.read(force=True)
+    guardrail_id = find_guardrail_id(settings)
+    if guardrail_id:
+        try:
+            client("bedrock").delete_guardrail(guardrailIdentifier=guardrail_id)
+        except ClientError as error:
+            if error_code(error) != "ResourceNotFoundException":
+                raise bedrock_error(error) from error
+    # The agent must never keep pointing at a guardrail that no longer exists.
+    settings = guardrail_settings.merge(
+        settings, {"mode": guardrail_settings.MODE_PROMPT, "aws": {"guardrailId": "", "activeVersion": ""}}
+    )
+    guardrail_settings.write(settings)
+    logger.info(json.dumps({"audit": "guardrail-delete", "actor": actor(event), "guardrailId": guardrail_id}))
+    return {"settings": settings, "exists": False, "draft": default_config(), "versions": [], "hasChanges": False}
+
+
 def run_test(event: dict) -> dict:
     body = body_of(event)
     text = body.get("text")
@@ -288,6 +307,7 @@ WRITE_ROUTES = {
     ("POST", "/admin/agent/guardrails/publish"): publish,
     ("POST", "/admin/agent/guardrails/rollback"): rollback,
     ("POST", "/admin/agent/guardrails/test"): run_test,
+    ("DELETE", "/admin/agent/guardrails"): delete_guardrail,
 }
 
 

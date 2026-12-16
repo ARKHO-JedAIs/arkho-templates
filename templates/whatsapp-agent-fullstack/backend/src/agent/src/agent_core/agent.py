@@ -6,7 +6,7 @@ from strands.agent.conversation_manager import SlidingWindowConversationManager
 from strands.hooks import AfterModelCallEvent, BeforeInvocationEvent, BeforeToolCallEvent, HookProvider, HookRegistry
 from strands.models import BedrockModel, CacheConfig
 
-from .config import GuardrailPolicy, RuntimeConfig
+from .config import GuardrailPolicy, RuntimeConfig, accepts_sampling
 from .safety import OutputChecker
 
 logger = logging.getLogger(__name__)
@@ -39,7 +39,7 @@ def build_model(config: RuntimeConfig, policy: GuardrailPolicy | None = None) ->
         model_id=config.model_id,
         region_name=config.region,
         max_tokens=config.max_tokens,
-        temperature=config.temperature,
+        **({"temperature": config.temperature} if accepts_sampling(config.model_id) else {}),
         cache_config=CacheConfig(strategy="auto"),
         **guardrail_arguments(policy),
     )

@@ -175,6 +175,18 @@ def normalize(raw) -> dict:
     return config
 
 
+def with_directions(entry: dict, action: str) -> dict:
+    # Without the explicit input and output fields Bedrock stores the rule but never evaluates it.
+    return {
+        **entry,
+        "action": action,
+        "inputAction": action,
+        "outputAction": action,
+        "inputEnabled": True,
+        "outputEnabled": True,
+    }
+
+
 def to_api(config: dict) -> dict:
     """The policy arguments of create_guardrail / update_guardrail."""
     filters = []
@@ -203,9 +215,9 @@ def to_api(config: dict) -> dict:
         }
     if config["words"]:
         arguments["wordPolicyConfig"] = {"wordsConfig": [{"text": word} for word in config["words"]]}
-    entities = [{"type": kind, "action": action} for kind, action in config["pii"].items() if action != "OFF"]
+    entities = [with_directions({"type": kind}, action) for kind, action in config["pii"].items() if action != "OFF"]
     regexes = [
-        {"name": item["name"], "pattern": item["pattern"], "action": item["action"]} for item in config["patterns"]
+        with_directions({"name": item["name"], "pattern": item["pattern"]}, item["action"]) for item in config["patterns"]
     ]
     if entities or regexes:
         policy: dict = {}

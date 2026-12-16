@@ -60,6 +60,7 @@ const GUARDRAIL_ROUTES = [
   { path: '/admin/agent/guardrails/rollback', method: 'POST' },
   { path: '/admin/agent/guardrails/versions/{version}', method: 'GET' },
   { path: '/admin/agent/guardrails/test', method: 'POST' },
+  { path: '/admin/agent/guardrails', method: 'DELETE' },
 ];
 
 /**
@@ -221,6 +222,7 @@ export class AgentConfigApi extends Construct {
           'bedrock:UpdateGuardrail',
           'bedrock:GetGuardrail',
           'bedrock:CreateGuardrailVersion',
+          'bedrock:DeleteGuardrail',
           'bedrock:ApplyGuardrail',
         ],
         resources: [guardrails],

@@ -51,6 +51,7 @@ class FakeBedrock:
         self.snapshots = {}
         self.created = []
         self.updated = []
+        self.deleted = []
 
     def list_guardrails(self, **kwargs):
         if not self.guardrail:
@@ -73,6 +74,13 @@ class FakeBedrock:
         self.updated.append(kwargs)
         self.guardrail = dict(kwargs)
         return {"guardrailId": "gr-1"}
+
+    def delete_guardrail(self, **kwargs):
+        if not self.guardrail:
+            raise FakeClientError("ResourceNotFoundException")
+        self.deleted.append(kwargs["guardrailIdentifier"])
+        self.guardrail = None
+        self.versions = []
 
     def create_guardrail_version(self, **kwargs):
         number = len(self.versions) + 1
@@ -220,6 +228,36 @@ class GuardrailsAdminTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(data["settings"]["mode"], "aws")
 
+    def test_deleting_the_guardrail_removes_it_and_goes_back_to_by_prompt(self):
+        self.save_draft()
+        call(self.module, "POST", f"{BASE}/publish", {})
+        call(self.module, "PUT", f"{BASE}/settings", {"mode": "aws"})
+        status, data, _ = call(self.module, "DELETE", BASE)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.bedrock.deleted, ["gr-1"])
+        self.assertEqual(self.stored["mode"], "prompt")
+        self.assertEqual(self.stored["aws"], {"guardrailId": "", "activeVersion": ""})
+        self.assertFalse(data["exists"])
+        self.assertEqual(data["versions"], [])
+
+    def test_deleting_when_there_is_no_guardrail_only_resets_the_settings(self):
+        self.stored["aws"]["guardrailId"] = "gone"
+        status, data, _ = call(self.module, "DELETE", BASE)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.bedrock.deleted, [])
+        self.assertEqual(self.stored["aws"]["guardrailId"], "")
+
+    def test_a_guardrail_already_gone_from_bedrock_is_not_an_error(self):
+        self.save_draft()
+        self.bedrock.delete_guardrail = mock.MagicMock(side_effect=FakeClientError("ResourceNotFoundException"))
+        self.assertEqual(call(self.module, "DELETE", BASE)[0], 200)
+        self.assertEqual(self.stored["aws"]["guardrailId"], "")
+
+    def test_only_who_can_change_the_guardrails_can_delete_one(self):
+        self.save_draft()
+        self.assertEqual(call(self.module, "DELETE", BASE, groups="viewer")[0], 403)
+        self.assertEqual(self.bedrock.deleted, [])
+
     def test_by_prompt_switches_and_words_are_saved(self):
         body = {"prompt": {"filters": {"sexual": False}, "words": ["rival", "Rival", " "], "message": "No."}}
         status, data, _ = call(self.module, "PUT", f"{BASE}/settings", body)
@@ -272,6 +310,16 @@ class GuardrailsAdminTest(unittest.TestCase):
 
 
 class ConfigTest(unittest.TestCase):
+    def test_sensitive_data_rules_are_enabled_for_input_and_output(self):
+        config = guardrail_config.normalize(
+            {"pii": {"EMAIL": "ANONYMIZE"}, "patterns": [{"name": "RUT", "pattern": "[0-9]+-[0-9kK]", "action": "BLOCK"}]}
+        )
+        policy = guardrail_config.to_api(config)["sensitiveInformationPolicyConfig"]
+        for rule in policy["piiEntitiesConfig"] + policy["regexesConfig"]:
+            self.assertEqual(rule["inputAction"], rule["action"])
+            self.assertEqual(rule["outputAction"], rule["action"])
+            self.assertTrue(rule["inputEnabled"] and rule["outputEnabled"])
+
     def test_what_goes_to_bedrock_comes_back_the_same(self):
         config = guardrail_config.normalize(
             {
