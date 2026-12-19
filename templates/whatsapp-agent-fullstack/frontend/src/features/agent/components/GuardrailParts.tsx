@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { LIMITS } from '../guardrailsService';
@@ -71,7 +70,30 @@ export function WordsEditor({ words, disabled, label, onChange }: WordsEditorPro
   };
 
   return (
-    <div className='grid gap-3'>
+    <div className='grid gap-2'>
+      <div
+        className={cn(
+          'flex min-h-20 items-start rounded-md border border-input bg-background p-2 text-sm',
+          'focus-within:ring-2 focus-within:ring-ring',
+          (disabled || full) && 'opacity-70'
+        )}
+      >
+        <input
+          aria-label={label}
+          placeholder={words.length === 0 ? `${label} y pulsa Enter` : label}
+          value={draft}
+          maxLength={LIMITS.maxWordLength}
+          disabled={disabled || full}
+          onChange={event => setDraft(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              add();
+            }
+          }}
+          className='w-full bg-transparent py-1 outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed'
+        />
+      </div>
       {words.length > 0 && (
         <ul className='flex flex-wrap gap-2'>
           {words.map(item => (
@@ -93,38 +115,27 @@ export function WordsEditor({ words, disabled, label, onChange }: WordsEditorPro
           ))}
         </ul>
       )}
-      <div className='flex gap-2'>
-        <Input
-          aria-label={label}
-          placeholder={label}
-          value={draft}
-          maxLength={LIMITS.maxWordLength}
-          disabled={disabled || full}
-          onChange={event => setDraft(event.target.value)}
-          onKeyDown={event => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              add();
-            }
-          }}
-        />
+      <div className='flex flex-wrap items-center justify-between gap-2'>
+        <p className='text-xs text-muted-foreground'>
+          {duplicate
+            ? 'Esa palabra ya está en la lista.'
+            : full
+              ? `Llegaste al máximo de ${LIMITS.maxWords} palabras.`
+              : 'Enter agrega la palabra o frase.'}
+        </p>
+        <p className='text-xs text-muted-foreground'>
+          {words.length} / {LIMITS.maxWords} palabras
+        </p>
         <Button
           type='button'
           variant='outline'
+          size='sm'
           disabled={disabled || full || !word || duplicate}
           onClick={add}
         >
           Agregar
         </Button>
       </div>
-      {duplicate && (
-        <p className='text-xs text-muted-foreground'>Esa palabra ya está en la lista.</p>
-      )}
-      {full && (
-        <p className='text-xs text-muted-foreground'>
-          Llegaste al máximo de {LIMITS.maxWords} palabras.
-        </p>
-      )}
     </div>
   );
 }

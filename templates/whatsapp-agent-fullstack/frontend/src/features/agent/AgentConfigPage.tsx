@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
   AlertTriangle,
+  BookOpen,
   Braces,
   Brain,
   Cpu,
@@ -36,6 +37,8 @@ import {
 } from './agentConfigService';
 import { ModelPanel } from './components/ModelPanel';
 import { GuardrailsPanel } from './components/GuardrailsPanel';
+import { KnowledgePanel } from './components/KnowledgePanel';
+import { ragProvider } from './knowledgeService';
 import { SettingsPanel } from './components/SettingsPanel';
 import { ParametersPanel } from './components/ParametersPanel';
 import { VersionHistory } from './components/VersionHistory';
@@ -52,7 +55,14 @@ import {
 } from './types';
 
 type Tab =
-  'instructions' | 'messages' | 'parameters' | 'model' | 'settings' | 'guardrails' | 'history';
+  | 'instructions'
+  | 'messages'
+  | 'parameters'
+  | 'model'
+  | 'settings'
+  | 'guardrails'
+  | 'knowledge'
+  | 'history';
 
 const TABS: { id: Tab; label: string; icon: typeof ScrollText }[] = [
   { id: 'instructions', label: 'Instrucciones', icon: ScrollText },
@@ -61,6 +71,7 @@ const TABS: { id: Tab; label: string; icon: typeof ScrollText }[] = [
   { id: 'model', label: 'Modelo', icon: Cpu },
   { id: 'settings', label: 'Memoria y límites', icon: Brain },
   { id: 'guardrails', label: 'Guardrails', icon: ShieldCheck },
+  { id: 'knowledge', label: 'Conocimiento', icon: BookOpen },
   { id: 'history', label: 'Historial', icon: History },
 ];
 
@@ -322,7 +333,7 @@ export function AgentConfigPage() {
       </div>
 
       <div className='flex gap-1 border-b border-border'>
-        {TABS.map(item => (
+        {TABS.filter(item => item.id !== 'knowledge' || ragProvider() !== null).map(item => (
           <button
             key={item.id}
             type='button'
@@ -459,6 +470,8 @@ export function AgentConfigPage() {
       {tab === 'settings' && <SettingsPanel />}
 
       {tab === 'guardrails' && <GuardrailsPanel />}
+
+      {tab === 'knowledge' && ragProvider() !== null && <KnowledgePanel />}
 
       {tab === 'history' && (
         <VersionHistory current={published.version} onRestored={load} onError={handleError} />

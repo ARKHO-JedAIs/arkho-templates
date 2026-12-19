@@ -32,6 +32,8 @@ interface ImportMetaEnv {
   readonly VITE_APPSYNC_URL?: string;
   /** `polly` shows the Voz screen; `none` (or unset) hides it. Same value as the backend's VOICE_PROVIDER. */
   readonly VITE_VOICE_PROVIDER?: string;
+  /** `s3vectors` or `pgvector` shows the Conocimiento tab; `none` (or unset) hides it. Same value as the backend's RAG_PROVIDER. */
+  readonly VITE_RAG_PROVIDER?: string;
 }
 
 interface ImportMeta {

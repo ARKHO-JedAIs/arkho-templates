@@ -84,7 +84,7 @@ describe('GuardrailsPanel - by prompt', () => {
 
   it('does not add the same word twice and removes one', async () => {
     render(<GuardrailsPanel />);
-    await screen.findByRole('heading', { name: 'Palabras bloqueadas' });
+    await screen.findByRole('heading', { name: 'Contenido a bloquear' });
     const input = screen.getByLabelText('Agregar palabra o frase');
     fireEvent.change(input, { target: { value: 'oferta' } });
     fireEvent.click(screen.getByRole('button', { name: 'Agregar' }));
