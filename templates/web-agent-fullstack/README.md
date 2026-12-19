@@ -312,6 +312,7 @@ the worker's log (`chat-agent-worker`) records each turn's outcome and token usa
 | `AGENT_BUSINESS_API_URL` | Optional HTTPS API the agent's tools may call. |
 | `AGENT_VISION_MODEL_ID` | Optional Bedrock model that reads the images and documents users send (without it the chat does not offer them). |
 | `AGENT_NARRATION_MODEL_ID` | Optional small model that retells an answer as natural speech before Polly reads it (needs `VOICE_PROVIDER=polly`). |
+| `RAG_PROVIDER` | `none` (default), `s3vectors` or `pgvector`: the knowledge base of the agent (see [Knowledge base](#knowledge-base)). |
 
 ## Chat configuration
 
@@ -361,6 +362,31 @@ Amazon Nova Sonic (speech to speech) is not included: it would replace Transcrib
 the agent and Polly for voice notes and skip the prompt manager, tools and safety
 rules.
 
+## Knowledge base
+
+`RAG_PROVIDER` (asked as "Knowledge base for the agent?" at generation, and as
+`VITE_RAG_PROVIDER` in `frontend/.env`) is `none`, `s3vectors` or `pgvector`. The code ships in
+every project; `none` (the default) deploys and shows nothing of it.
+
+- **s3vectors**: an Amazon S3 Vectors bucket and index, billed per use, no database and no VPC.
+- **pgvector**: your own PostgreSQL with the pgvector extension. Put the ARN of the Secrets
+  Manager secret with the connection in `RAG_PGVECTOR_SECRET_ARN`; the stack never creates the
+  database, a VPC or a NAT. To reach a private database, `RAG_VPC_ID`, `RAG_SUBNET_IDS` and
+  `RAG_SECURITY_GROUP_IDS` join an existing VPC. See [docs/RAG_PGVECTOR.md](docs/RAG_PGVECTOR.md).
+
+With either one the **Agente IA > Conocimiento** tab (developers; permissions `knowledge.view` and
+`knowledge.manage`) is one guided view: 1 Subir (files, pasted text or question and answer pairs
+into collections), 2 Revisar (a Claude model proposes the fragments of each section, the code
+verifies numbers, names and size against the original, and a person approves), 3 Publicar and 4
+Probar (suggested questions run against what is published). Only published fragments reach the
+agent, through its `search_knowledge` tool, and the text is the document's own, never rewritten.
+Before the first deploy enable Titan Text Embeddings v2 and the `RAG_STRUCTURING_MODEL_ID` model
+(default Claude Haiku 5.5) in Bedrock > Model access.
+
+The design is in [docs/RAG_DESIGN.md](docs/RAG_DESIGN.md) and the API behind the tab in
+[docs/RAG_API.md](docs/RAG_API.md). `npm run dev:demo` in `frontend/` runs the tab on demo data
+(pgvector shown) with no backend.
+
 ## Dashboard and usage
 
 The **Dashboard** page (sidebar and title) is a set of tabs; the template ships
@@ -399,6 +425,7 @@ events are in [docs/CHAT_API.md](docs/CHAT_API.md).
 | GET | `/chat/usage` | `?from=&to=` | the "Uso y costos" tab (permission `dashboard`) |
 | GET, PUT | `/admin/voice` | | the voice settings (permission `voice`); `POST /admin/voice/preview` plays a sample |
 | GET, PUT | `/admin/agent/settings` | | memory window and hourly limit (permission `agent.settings`) |
+| ANY | `/admin/agent/knowledge/{proxy+}` | | the Conocimiento tab, with `RAG_PROVIDER` on (permissions `knowledge.view`, `knowledge.manage`; [docs/RAG_API.md](docs/RAG_API.md)) |
 
 With `USERS_API_ENABLED=true`, the Usuarios screen's API (one `admin-users`
 function over Cognito, roles = the `admin` group plus the ones made from the web):

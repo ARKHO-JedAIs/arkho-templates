@@ -61,6 +61,8 @@ ACTIONS = {
     "agent.settings": "Cambiar la memoria y el límite de respuestas del agente",
     "agent.tools": "Activar herramientas y cambiar parámetros de negocio",
     "agent.guardrails": "Cambiar la protección del agente (guardrails) y publicar sus versiones",
+    "knowledge.view": "Ver la base de conocimiento del agente",
+    "knowledge.manage": "Subir, revisar, publicar y borrar conocimiento del agente",
     "access.manage": "Crear y editar roles y sus permisos",
 }
 

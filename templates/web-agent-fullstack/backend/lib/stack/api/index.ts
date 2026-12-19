@@ -2,6 +2,7 @@ import { Construct } from 'constructs';
 import { RestApiConstruct } from '../../construct/rest-api-construct';
 import { ParamsConfig } from '../shared/util/env-config';
 import { LambdaFactory } from '../lambda';
+import { DEFAULT_CORS_ORIGINS } from '../shared/util/cors';
 
 export interface ApiFactoryProps {
   params: ParamsConfig;
@@ -23,11 +24,14 @@ export interface ApiFactoryProps {
  */
 export class ApiFactory extends Construct {
   public readonly restApi: RestApiConstruct;
+  /** The browser origins the API and the knowledge bucket accept (never a wildcard). */
+  public readonly corsOrigins: string[];
 
   constructor(scope: Construct, id: string, props: ApiFactoryProps) {
     super(scope, id);
 
     const { params, lambdaFactory, corsOrigins } = props;
+    this.corsOrigins = corsOrigins ?? DEFAULT_CORS_ORIGINS;
 
     this.restApi = new RestApiConstruct(this, 'RestApi', {
       params,

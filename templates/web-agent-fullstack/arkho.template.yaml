@@ -8,11 +8,12 @@ description: >
   agent from the browser with text, images, files and voice notes, and can get
   voice answers. Serverless CDK backend (DynamoDB, SQS, AgentCore or Lambda,
   Bedrock, Transcribe, Polly, per-user realtime with AppSync) and a React
-  frontend, with roles and permissions and a prompt manager on Bedrock Prompt
-  Management. Generate both, or only one.
+  frontend, with roles and permissions, a prompt manager on Bedrock Prompt
+  Management and an optional knowledge base (RAG) the agent answers from.
+  Generate both, or only one.
 version: 0.1.0-rc.3
 category: other
-tags: [chat, ai-agent, aws, cdk, serverless, react, appsync, cognito, bedrock, prompt-management, agentcore, rbac]
+tags: [chat, ai-agent, aws, cdk, serverless, react, appsync, cognito, bedrock, prompt-management, agentcore, rbac, rag]
 
 parameters:
   # ---------------------------------------------------------------------------
@@ -196,6 +197,40 @@ parameters:
       - value: polly
         label: "Amazon Polly"
         hint: "voice notes + voice answers"
+
+  # Written to backend/.env as RAG_PROVIDER and to frontend/.env as
+  # VITE_RAG_PROVIDER: the backend deploys the knowledge base and the frontend
+  # shows the Conocimiento tab of Agente IA only when it is not none. The code
+  # ships in every project; none deploys and shows nothing of it.
+  - name: rag
+    type: choice
+    group: Agent
+    prompt: "Knowledge base for the agent?"
+    description: "Lets the business upload documents (PDF, Word, Excel, text...) that the agent answers from.\nYou review and publish every fragment in Agente IA > Conocimiento; the agent only uses what you publish.\nAmazon S3 Vectors is billed per use and needs no database. pgvector needs a Postgres you already have."
+    default: none
+    choices:
+      - value: none
+        label: "None"
+        hint: "the agent answers from its prompt only"
+      - value: s3vectors
+        label: "Amazon S3 Vectors"
+        hint: "pay per use, no database, no VPC"
+      - value: pgvector
+        label: "PostgreSQL with pgvector"
+        hint: "your own database; the next question asks for the secret that holds its connection (docs/RAG_PGVECTOR.md)"
+
+  # Written to backend/.env as RAG_PGVECTOR_SECRET_ARN. The backend refuses to synth
+  # with pgvector and no secret, so the pattern rejects an empty answer whenever this
+  # is asked; the empty default is only for the conditioned-out case.
+  - name: rag_pgvector_secret_arn
+    type: string
+    group: Agent
+    prompt: "ARN of the secret with the Postgres connection?"
+    description: "A Secrets Manager secret (JSON: host, port, database, user, password, sslMode) that you create first; docs/RAG_PGVECTOR.md has the format.\nThe stack never creates the database or the secret.\nExample: arn:aws:secretsmanager:us-east-1:123456789012:secret:kb-db-AbCdEf."
+    when: "components != 'frontend' && rag == 'pgvector'"
+    default: ""
+    pattern: "^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$"
+    patternHint: "a Secrets Manager secret ARN, e.g. arn:aws:secretsmanager:us-east-1:123456789012:secret:kb-db-AbCdEf"
 
   # ---------------------------------------------------------------------------
   # Frontend
@@ -412,6 +447,56 @@ templating:
     - path: "frontend/src/features/auth/layouts/orbit.tsx"
       when: "login_layout == 'orbit' && components != 'backend'"
 
+    # The knowledge base (rag): nothing of it is generated with rag none, but the factory
+    # (backend/lib/stack/rag), the search_knowledge tool and the access actions, which the
+    # rest of the code imports and which stay inert without RAG_PROVIDER. The Conocimiento
+    # tab is found by a glob in AgentConfigPage, so its files can be left out. The first
+    # rule that matches a file decides, so each one also carries its components condition.
+    - path: "backend/src/lambda/knowledge/**"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "backend/src/layer/python-common/python/common/knowledge/**"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "backend/src/layer/python-common/python/pg8000/**"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "backend/src/layer/python-common/python/pg8000-*.dist-info/**"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "backend/src/layer/python-common/python/scramp/**"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "backend/src/layer/python-common/python/scramp-*.dist-info/**"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "backend/src/layer/python-common/python/asn1crypto/**"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "backend/src/layer/python-common/python/asn1crypto-*.dist-info/**"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "backend/src/layer/python-common/python/dateutil/**"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "backend/src/layer/python-common/python/python_dateutil-*.dist-info/**"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "backend/scripts/seed_knowledge.py"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "backend/scripts/pgvector_local.py"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "backend/test/rag.test.ts"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "backend/test/python/knowledge_fixtures.py"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "backend/test/python/test_knowledge.py"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "backend/test/python/test_knowledge_admin.py"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "backend/test/python/test_knowledge_ingest.py"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "backend/test/python/test_pgvector_docker.py"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "backend/test/python/test_pgvector_store.py"
+      when: "rag != 'none' && components != 'frontend'"
+    - path: "frontend/src/features/agent/knowledge*.ts"
+      when: "rag != 'none' && components != 'backend'"
+    - path: "frontend/src/features/agent/components/Knowledge*.tsx"
+      when: "rag != 'none' && components != 'backend'"
+    - path: "frontend/.env.demo"
+      when: "rag != 'none' && components != 'backend'"
+
     # `**` does not match dotfiles (.gitignore, .husky/...), so each tree needs
     # the dot patterns too, or a backend-only project would still get them.
     - path: "backend/**"
@@ -485,3 +570,8 @@ nextSteps:
   - "# Dashboard > Uso y costos: messages, agent turns and estimated cost; Chat > the conversation list and the agent"
   - "# VOICE_PROVIDER=polly in backend/.env and VITE_VOICE_PROVIDER in frontend/.env (if voice was chosen)"
   - "# Configuración > Voz: Polly voice, Transcribe language and when to answer with audio"
+  - "## KNOWLEDGE BASE (if chosen) - RAG_PROVIDER in backend/.env, VITE_RAG_PROVIDER in frontend/.env"
+  - "# Bedrock console > Model access: enable Titan Text Embeddings v2 and the model of RAG_STRUCTURING_MODEL_ID"
+  - "# pgvector only: the Postgres needs the vector extension and the secret you gave (backend/.env RAG_PGVECTOR_SECRET_ARN); docs/RAG_PGVECTOR.md"
+  - "# Web > Configuración > Agente IA > Conocimiento (developers): upload, review, publish and try questions"
+  - "# docs/RAG_DESIGN.md: how it works; docs/RAG_API.md: the API behind the tab"

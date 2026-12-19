@@ -17,11 +17,14 @@ import { AccessFactory } from '../access';
 import { ApiFactory } from '../api';
 import { LayerFactory } from '../layer';
 import { AgentConfigApi } from './config-api';
+import { RagFactory } from '../rag';
 
 export interface AgentFactoryProps {
   params: ParamsConfig;
   agent: AgentConfig;
   chatFactory: ChatFactory;
+  /** RAG_PROVIDER=s3vectors or pgvector: the agent gets the search_knowledge tool and may invoke its Lambda. */
+  ragFactory?: RagFactory;
   /** USAGE_TIMEZONE: the zone the agent reads dates in, the same one Uso y costos groups days by. */
   timezone?: string;
   /** Set together, the prompt manager API (AgentConfigApi) is wired. */
@@ -159,7 +162,7 @@ export class AgentFactory extends Construct {
   constructor(scope: Construct, id: string, props: AgentFactoryProps) {
     super(scope, id);
 
-    const { params, agent, chatFactory, configApi } = props;
+    const { params, agent, chatFactory, configApi, ragFactory } = props;
     const { envName, projectName, isProd } = params;
     const prefix = `${projectName}-${envName}`;
     const removalPolicy = isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY;
@@ -262,6 +265,7 @@ export class AgentFactory extends Construct {
           }
         : {}),
       ...(agent.businessApiUrl ? { AGENT_BUSINESS_API_URL: agent.businessApiUrl } : {}),
+      ...(ragFactory ? { KNOWLEDGE_SEARCH_FUNCTION_NAME: ragFactory.searchFunction.function.functionName } : {}),
     };
 
     // One asset for both variants: `cdk deploy` builds and pushes it (Docker
@@ -328,6 +332,7 @@ export class AgentFactory extends Construct {
       })
     );
     this.memory?.grantAgentUse(agentRole);
+    ragFactory?.grantAgentSearch(agentRole);
 
     this.jobsDeadLetterQueue = new sqs.Queue(this, 'JobsDeadLetterQueue', {
       queueName: `${prefix}-agent-jobs-dlq.fifo`,

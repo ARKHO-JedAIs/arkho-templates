@@ -251,6 +251,17 @@ Set in `.env` (gitignored; see `.env.example`):
   parameter, and a deploy that changes this value overwrites those edits.
 - `VOICE_PROVIDER`: `none` (default) or `polly`: transcribes voice notes (Amazon Transcribe) and
   can answer with audio (Amazon Polly); adds the `voice-settings` parameter and the Voz API.
+- `RAG_PROVIDER`: `none` (default), `s3vectors` or `pgvector`: adds the Conocimiento tab's backend (the
+  `knowledge` table and private bucket, a jobs queue with its worker and the `knowledge-admin` Lambda
+  behind one proxy route, `/admin/agent/knowledge/{proxy+}`, contract in `docs/RAG_API.md`, permissions
+  `knowledge.view` and `knowledge.manage`), the `knowledge-search` Lambda and the agent's
+  `search_knowledge` tool. `s3vectors` also adds an Amazon S3 Vectors bucket and index; `pgvector` uses
+  your own Postgres through `RAG_PGVECTOR_SECRET_ARN` (required; optional `RAG_VPC_ID`, `RAG_SUBNET_IDS`,
+  `RAG_SECURITY_GROUP_IDS` to join an existing VPC, the stack never creates a VPC or NAT;
+  `docs/RAG_PGVECTOR.md`). `RAG_EMBEDDING_MODEL_ID` (default Titan Text Embeddings v2, 1024 dims),
+  `RAG_TOP_K` (1-20, default 5) and `RAG_MIN_SCORE` (0-1, default 0.3) tune the search.
+  `RAG_STRUCTURING_MODEL_ID` (default `us.anthropic.claude-haiku-5-5`, must be enabled in Bedrock) is the
+  model that groups sections into fragments; it also reads scanned PDFs unless `AGENT_VISION_MODEL_ID` is set.
 - `AGENT_BUSINESS_API_URL`: optional https URL the agent's tools may call.
 - `AGENT_VISION_MODEL_ID`: optional Bedrock model or inference profile id that reads the
   images and documents users send (empty = off: the chat does not accept them).

@@ -20,6 +20,7 @@ answers:
   agent_memory: facts_summaries
   agent_rate_limit_per_hour: "30"
   voice: polly
+  rag: s3vectors
 
   package_manager: npm
   brand_color: "#E30613"

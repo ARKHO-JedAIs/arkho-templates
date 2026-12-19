@@ -11,6 +11,7 @@ import { UsersFactory } from './users';
 import { ChatFactory } from './chat';
 import { AgentFactory } from './agent';
 import { AccessFactory } from './access';
+import { RagFactory } from './rag';
 
 interface MainStackProps extends cdk.StackProps {
   env: EnvironmentConfig;
@@ -83,8 +84,13 @@ export class MainStack extends cdk.Stack {
     });
 
     if (agent && agent.runtime !== 'none') {
+      const ragFactory =
+        agent.ragProvider === 's3vectors' || agent.ragProvider === 'pgvector'
+          ? new RagFactory(this, 'RagFactory', { params, layerFactory, agent, apiFactory, access: accessFactory })
+          : undefined;
       new AgentFactory(this, 'AgentFactory', {
         params,
+        ragFactory,
         agent,
         chatFactory,
         timezone: chat.usageTimezone,

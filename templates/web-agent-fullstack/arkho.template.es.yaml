@@ -5,10 +5,11 @@ title: Web Agent Fullstack
 description: >
   Un chat web con un agente de IA en AWS: los usuarios con sesión (Cognito)
   conversan con el agente desde el navegador con texto, imágenes, archivos y
-  notas de voz, y pueden recibir respuestas con voz. Backend serverless con CDK
-  (DynamoDB, SQS, AgentCore o Lambda, Bedrock, Transcribe, Polly, tiempo real
-  por usuario con AppSync) y un frontend React, con roles y permisos y un
-  administrador de prompts sobre Bedrock Prompt Management. Genera ambos, o solo uno.
+  notas de voz, y reciben respuestas con voz. Backend serverless con CDK
+  (DynamoDB, SQS, AgentCore o Lambda, Bedrock, Transcribe, Polly, AppSync) y un
+  frontend React, con roles y permisos, un administrador de prompts sobre
+  Bedrock Prompt Management y una base de conocimiento (RAG) opcional con la
+  que el agente responde. Genera ambos, o solo uno.
 
 groups:
   Project: Proyecto
@@ -121,6 +122,25 @@ parameters:
       polly:
         label: "Amazon Polly"
         hint: "notas de voz + respuestas con voz"
+
+  rag:
+    prompt: "¿Base de conocimiento para el agente?"
+    description: "Permite subir documentos (PDF, Word, Excel, texto...) con los que el agente responde.\nCada fragmento se revisa y se publica en Agente IA > Conocimiento; el agente solo usa lo publicado.\nAmazon S3 Vectors se cobra por uso y no necesita base de datos. pgvector necesita un Postgres que ya tengas."
+    choices:
+      none:
+        label: "Ninguna"
+        hint: "el agente responde solo con su prompt"
+      s3vectors:
+        label: "Amazon S3 Vectors"
+        hint: "pago por uso, sin base de datos ni VPC"
+      pgvector:
+        label: "PostgreSQL con pgvector"
+        hint: "tu propia base; la siguiente pregunta pide el secreto con su conexión (docs/RAG_PGVECTOR.md)"
+
+  rag_pgvector_secret_arn:
+    prompt: "¿ARN del secreto con la conexión a Postgres?"
+    description: "Un secreto de Secrets Manager (JSON: host, port, database, user, password, sslMode) que creas antes; docs/RAG_PGVECTOR.md tiene el formato.\nEl stack no crea la base de datos ni el secreto.\nEjemplo: arn:aws:secretsmanager:us-east-1:123456789012:secret:kb-db-AbCdEf."
+    patternHint: "un ARN de secreto de Secrets Manager, p. ej. arn:aws:secretsmanager:us-east-1:123456789012:secret:kb-db-AbCdEf"
 
   package_manager:
     prompt: "¿Gestor de paquetes para el frontend?"
