@@ -7,6 +7,7 @@ from .business_api import BusinessApiTools
 from .datetime_tool import DateTimeTools
 from .handoff import HandoffTools, perform_handoff
 from .interactive import InteractiveTools
+from .knowledge import KnowledgeTools
 
 
 @dataclass
@@ -27,6 +28,8 @@ def build_tools(config: RuntimeConfig, settings: AgentSettings, channel: str, ph
         tools.append(handoff.request_human_handoff)
     if config.business_api_url:
         tools.append(BusinessApiTools(config.business_api_url, customer=phone).call_business_api)
+    if config.knowledge_search_function:
+        tools.append(KnowledgeTools(config.knowledge_search_function).search_knowledge)
     interactive = None
     if channel == WHATSAPP and config.interactive_replies:
         interactive = InteractiveTools()

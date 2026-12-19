@@ -365,6 +365,32 @@ the AquaChile assistant, which needs WhatsApp interactive buttons. Amazon Nova S
 (speech to speech) is not included: it would replace Transcribe, the agent and Polly
 for voice notes and skip the prompt manager, tools and safety rules.
 
+## Knowledge base
+
+`RAG_PROVIDER` (asked as "Knowledge base for the agent?" at generation, and as
+`VITE_RAG_PROVIDER` in `frontend/.env`) is `none`, `s3vectors` or `pgvector`:
+
+- **none** (default): nothing is deployed and the Conocimiento tab is hidden. The code ships
+  with the project, like voice; `RAG_PROVIDER` decides what is deployed and shown.
+- **s3vectors**: an Amazon S3 Vectors bucket and index (1024 dimensions, cosine), billed per
+  use, with no database or VPC to manage.
+- **pgvector**: the vectors go to your own Postgres with the pgvector extension. Put the
+  Secrets Manager secret with its connection in `RAG_PGVECTOR_SECRET_ARN` (`backend/.env`)
+  before the first synth; the stack never creates the database, a VPC or a NAT
+  (`docs/RAG_PGVECTOR.md`). Not yet verified from a deployed Lambda against a real RDS.
+
+Either way the agent gets a `search_knowledge` tool, and **Configuracion > Agente IA >
+Conocimiento** (permissions `knowledge.view` and `knowledge.manage`, developer only by
+default) has four steps: **Subir** a file (txt, md, html, docx, pdf, csv, xlsx, images),
+pasted text or FAQs into a collection; **Revisar** the fragments Claude Haiku 5.5 cuts from
+each section (the code cuts the original text, so a fragment is never rewritten, and checks
+numbers, names, size and duplicates); **Publicar** what you approved; and **Probar** a
+question to see what the agent would find. Only approved and published fragments reach the
+agent, and a new version of a document retires the old one. The design and the API contract
+are in `docs/RAG_DESIGN.md` and `docs/RAG_API.md`; `docs/ejemplos/` has two sample files.
+`<package manager> run dev:demo` runs the frontend on demo data at `http://localhost:5174`,
+with the pgvector store form, without AWS.
+
 ## Dashboard and usage
 
 The **Dashboard** page (sidebar and title) is a set of tabs; the template ships
@@ -409,6 +435,7 @@ Every route requires the `WHATSAPP_ADMIN_GROUP` group (403 otherwise), unless
 | POST | `/whatsapp/templates/media` | `{ key, mimeType }` of a file uploaded through `upload-url` | `{ handle, format }`: the sample of an IMAGE (JPEG/PNG), VIDEO (MP4) or DOCUMENT (PDF) header |
 | POST | `/whatsapp/templates/send` | `{ phone, template_name, language, parameters?, header?: { text? , media?: { key, mimeType, filename? } }, buttons?: [{ index, text }] }` | the stored message; 422 when a part the template needs is missing or one it does not take is sent |
 | PUT | `/whatsapp/control` | `{ phone, mode: "human" \| "assistant" }` | the conversation; a real change also stores and announces a notice (`type: event`) |
+| ANY | `/admin/agent/knowledge/{proxy+}` | | the Conocimiento tab (only with `RAG_PROVIDER` other than `none`): collections, documents, fragments, publishing, search; `docs/RAG_API.md` |
 
 A template request (`templates-admin`, one function behind the four template
 write routes) is the creator's draft:

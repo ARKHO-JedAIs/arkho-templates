@@ -80,6 +80,14 @@ export type AgentMemoryMode = (typeof AGENT_MEMORY_MODES)[number];
 export const VOICE_PROVIDERS = ['none', 'polly'] as const;
 export type VoiceProviderName = (typeof VOICE_PROVIDERS)[number];
 
+export const RAG_PROVIDERS = ['none', 's3vectors', 'pgvector'] as const;
+export type RagProviderName = (typeof RAG_PROVIDERS)[number];
+
+export const DEFAULT_RAG_EMBEDDING_MODEL_ID = 'amazon.titan-embed-text-v2:0';
+export const DEFAULT_RAG_TOP_K = 5;
+export const DEFAULT_RAG_STRUCTURING_MODEL_ID = 'us.anthropic.claude-haiku-5-5';
+export const DEFAULT_RAG_MIN_SCORE = 0.3;
+
 export const DEFAULT_AGENT_MODEL_ID = 'us.anthropic.claude-haiku-5-5';
 export const DEFAULT_AGENT_RATE_LIMIT_PER_HOUR = 30;
 export const AGENT_BUSINESS_DESCRIPTION_MAX_LENGTH = 500;
@@ -113,6 +121,29 @@ export interface AgentConfig {
    * (Amazon Polly) and the Voz screen; `none` (the default) deploys none of it.
    */
   voiceProvider?: VoiceProviderName;
+  /**
+   * RAG_PROVIDER: where the knowledge base vectors live. `s3vectors` adds an S3 Vectors store, the
+   * knowledge-search Lambda and the agent's search_knowledge tool; `none` (the default) deploys none of it.
+   */
+  ragProvider?: RagProviderName;
+  /**
+   * RAG_PGVECTOR_SECRET_ARN (pgvector only): the Secrets Manager secret with the Postgres connection
+   * (host, port, database, user, password, sslMode). The stack never creates the database.
+   */
+  ragPgvectorSecretArn?: string;
+  /**
+   * RAG_VPC_ID, RAG_SUBNET_IDS and RAG_SECURITY_GROUP_IDS (optional, pgvector in a private database): the
+   * knowledge Lambdas join an existing VPC. The stack never creates a VPC or a NAT gateway.
+   */
+  ragVpc?: { vpcId: string; subnetIds: string[]; securityGroupIds: string[] };
+  /** RAG_EMBEDDING_MODEL_ID: Bedrock embeddings model (1024 dimensions). */
+  ragEmbeddingModelId?: string;
+  /** RAG_STRUCTURING_MODEL_ID: Claude model that groups a document's sections into fragments (Conocimiento tab). */
+  ragStructuringModelId?: string;
+  /** RAG_TOP_K: fragments the search returns at most. */
+  ragTopK?: number;
+  /** RAG_MIN_SCORE: similarity (0 to 1) under which a fragment is dropped. */
+  ragMinScore?: number;
   /**
    * AGENT_VISION_MODEL_ID: Bedrock model (or inference profile) id that reads the images and
    * documents customers send, for the agent. Unset = files reach the agent as a placeholder.
@@ -227,6 +258,47 @@ function agentEnv(): AgentConfig {
 
   const voiceProvider = choiceEnv('VOICE_PROVIDER', VOICE_PROVIDERS, 'none');
 
+  const ragProvider = choiceEnv('RAG_PROVIDER', RAG_PROVIDERS, 'none');
+  const ragPgvectorSecretArn = optionalEnv('RAG_PGVECTOR_SECRET_ARN');
+  if (ragProvider === 'pgvector' && !ragPgvectorSecretArn) {
+    console.error('Error: RAG_PROVIDER=pgvector needs RAG_PGVECTOR_SECRET_ARN (the Secrets Manager secret with the database connection)');
+    process.exit(1);
+  }
+  if (ragPgvectorSecretArn && !/^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$/.test(ragPgvectorSecretArn)) {
+    console.error('Error: RAG_PGVECTOR_SECRET_ARN must be a Secrets Manager secret ARN');
+    process.exit(1);
+  }
+  const ragVpcId = optionalEnv('RAG_VPC_ID');
+  const ragSubnetIds = listEnv('RAG_SUBNET_IDS');
+  const ragSecurityGroupIds = listEnv('RAG_SECURITY_GROUP_IDS');
+  if (ragVpcId !== undefined) {
+    if (!/^vpc-[0-9a-f]{8,17}$/.test(ragVpcId) || ragSubnetIds.length === 0) {
+      console.error('Error: RAG_VPC_ID must be a vpc-... id and needs RAG_SUBNET_IDS (comma-separated subnet ids)');
+      process.exit(1);
+    }
+    const badIds = [...ragSubnetIds.filter((id) => !/^subnet-[0-9a-f]{8,17}$/.test(id)), ...ragSecurityGroupIds.filter((id) => !/^sg-[0-9a-f]{8,17}$/.test(id))];
+    if (badIds.length > 0) {
+      console.error(`Error: invalid ids in RAG_SUBNET_IDS or RAG_SECURITY_GROUP_IDS: ${badIds.join(', ')}`);
+      process.exit(1);
+    }
+  } else if (ragSubnetIds.length > 0 || ragSecurityGroupIds.length > 0) {
+    console.error('Error: RAG_SUBNET_IDS and RAG_SECURITY_GROUP_IDS need RAG_VPC_ID');
+    process.exit(1);
+  }
+  const ragEmbeddingModelId = optionalModelId('RAG_EMBEDDING_MODEL_ID') ?? DEFAULT_RAG_EMBEDDING_MODEL_ID;
+  const ragStructuringModelId = optionalModelId('RAG_STRUCTURING_MODEL_ID') ?? DEFAULT_RAG_STRUCTURING_MODEL_ID;
+  const ragTopKRaw = process.env.RAG_TOP_K?.trim() || String(DEFAULT_RAG_TOP_K);
+  if (!/^[1-9][0-9]?$/.test(ragTopKRaw) || Number(ragTopKRaw) > 20) {
+    console.error('Error: RAG_TOP_K must be a whole number from 1 to 20');
+    process.exit(1);
+  }
+  const ragMinScoreRaw = process.env.RAG_MIN_SCORE?.trim() || String(DEFAULT_RAG_MIN_SCORE);
+  const ragMinScore = Number(ragMinScoreRaw);
+  if (!Number.isFinite(ragMinScore) || ragMinScore < 0 || ragMinScore > 1) {
+    console.error('Error: RAG_MIN_SCORE must be a number from 0 to 1');
+    process.exit(1);
+  }
+
   const visionModelId = optionalModelId('AGENT_VISION_MODEL_ID');
   let narrationModelId = optionalModelId('AGENT_NARRATION_MODEL_ID');
   if (narrationModelId && voiceProvider !== 'polly') {
@@ -250,6 +322,13 @@ function agentEnv(): AgentConfig {
     humanModeTimeoutMinutes,
     businessApiUrl,
     voiceProvider,
+    ragProvider,
+    ragPgvectorSecretArn,
+    ragVpc: ragVpcId ? { vpcId: ragVpcId, subnetIds: ragSubnetIds, securityGroupIds: ragSecurityGroupIds } : undefined,
+    ragEmbeddingModelId,
+    ragStructuringModelId,
+    ragTopK: Number(ragTopKRaw),
+    ragMinScore,
     visionModelId,
     narrationModelId,
     interactiveReplies,

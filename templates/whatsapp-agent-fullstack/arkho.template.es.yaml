@@ -141,6 +141,20 @@ parameters:
         label: "Amazon Polly"
         hint: "notas de voz + respuestas con voz"
 
+  rag:
+    prompt: "¿Base de conocimiento para el agente?"
+    description: "Documentos que el agente consulta para responder (Agente IA > Conocimiento): los subes, revisas y publicas; solo lo que apruebas llega al agente.\nS3 Vectors se cobra por uso y no necesita base de datos. pgvector usa tu propio Postgres (tú entregas el secreto de conexión)."
+    choices:
+      none:
+        label: "Ninguna"
+        hint: "sin base de conocimiento; la pestaña Conocimiento se oculta y no se despliega nada"
+      s3vectors:
+        label: "Amazon S3 Vectors"
+        hint: "se cobra por uso, sin base de datos ni VPC que mantener (recomendado)"
+      pgvector:
+        label: "Postgres con pgvector"
+        hint: "tu propia base con la extensión pgvector; necesita un secreto de Secrets Manager con su conexión"
+
   package_manager:
     prompt: "¿Gestor de paquetes para el frontend?"
 
@@ -259,6 +273,11 @@ nextSteps:
   - "# Publicar crea una versión de Bedrock que el agente usa en un minuto; Historial activa versiones anteriores"
   - "# Agente IA > Memoria y límites: cuánto recuerda el agente y el tope de respuestas por hora (sin desplegar)"
   - "# docs/PROMPT_MANAGER.md: cómo funciona con Bedrock, la tabla y la consola de AWS"
+  - "## BASE DE CONOCIMIENTO (si se eligió) - Agente IA > Conocimiento, se despliega con el backend"
+  - "# Consola de Bedrock > Model access: habilita Amazon Titan Text Embeddings v2 y el modelo de RAG_STRUCTURING_MODEL_ID (backend/.env)"
+  - "# Web > Configuración > Agente IA > Conocimiento (developers): 1 Subir, 2 Revisar, 3 Publicar, 4 Probar; solo lo que apruebas y publicas llega al agente"
+  - "# pgvector: pon el ARN del secreto de Secrets Manager en RAG_PGVECTOR_SECRET_ARN (backend/.env) antes de cdk synth; docs/RAG_PGVECTOR.md"
+  - "{{ package_manager }} run dev:demo   # Demo del frontend con datos en memoria en http://localhost:5174 (dentro de frontend/)"
   - "## DESPUÉS DEL PRIMER DESPLIEGUE - conectar el frontend con el backend"
   - "# npx cdk deploy (en backend/) muestra al final una lista Outputs; también en la consola de CloudFormation > tu stack > Outputs"
   - "# RestApiUrl -> frontend/.env VITE_API_BASE_URL (queda vacío al generar)"

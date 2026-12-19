@@ -86,6 +86,8 @@ class RuntimeConfig:
     # AGENT_INTERACTIVE_REPLIES=true: the buttons, list and location tools exist.
     interactive_replies: bool = False
     guardrail_parameter_name: str = ""
+    # KNOWLEDGE_SEARCH_FUNCTION_NAME: the knowledge-search Lambda; set = the search_knowledge tool exists.
+    knowledge_search_function: str = ""
 
     @property
     def memory_enabled(self) -> bool:
@@ -121,6 +123,7 @@ def runtime_config() -> RuntimeConfig:
         max_tool_iterations=_env_int("AGENT_MAX_TOOL_ITERATIONS", 6),
         interactive_replies=os.environ.get("AGENT_INTERACTIVE_REPLIES", "").strip().lower() == "true",
         guardrail_parameter_name=os.environ.get("AGENT_GUARDRAIL_PARAMETER_NAME", "").strip(),
+        knowledge_search_function=os.environ.get("KNOWLEDGE_SEARCH_FUNCTION_NAME", "").strip(),
     )
 
 

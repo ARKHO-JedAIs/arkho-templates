@@ -13,7 +13,7 @@ description: >
   sync). Generate both, or only one.
 version: 0.1.0-rc.5
 category: other
-tags: [whatsapp, aws, cdk, serverless, react, appsync, cognito, end-user-messaging, bedrock, prompt-management, agentcore, rbac]
+tags: [whatsapp, aws, cdk, serverless, react, appsync, cognito, end-user-messaging, bedrock, prompt-management, agentcore, rbac, rag]
 
 parameters:
   # ---------------------------------------------------------------------------
@@ -225,6 +225,27 @@ parameters:
       - value: polly
         label: "Amazon Polly"
         hint: "voice notes + voice answers"
+
+  # Written to backend/.env as RAG_PROVIDER and to frontend/.env as VITE_RAG_PROVIDER:
+  # the backend deploys the knowledge base and the frontend shows the Conocimiento
+  # tab of Agente IA unless none. Asked in both parts of the project. pgvector also
+  # needs RAG_PGVECTOR_SECRET_ARN in backend/.env before the first synth.
+  - name: rag
+    type: choice
+    group: Agent
+    prompt: "Knowledge base for the agent?"
+    description: "Documents the agent searches to answer (Agente IA > Conocimiento): you upload, review and publish; only what you approve reaches the agent.\nS3 Vectors is billed per use and needs no database. pgvector uses your own Postgres (you provide its connection secret)."
+    default: none
+    choices:
+      - value: none
+        label: "None"
+        hint: "no knowledge base; the Conocimiento tab is hidden and nothing is deployed"
+      - value: s3vectors
+        label: "Amazon S3 Vectors"
+        hint: "pay per use, no database or VPC to manage (recommended)"
+      - value: pgvector
+        label: "Postgres with pgvector"
+        hint: "your own database with the pgvector extension; needs a Secrets Manager secret with its connection"
 
   # ---------------------------------------------------------------------------
   # Frontend
@@ -443,6 +464,13 @@ templating:
     - path: "frontend/src/features/auth/layouts/orbit.tsx"
       when: "login_layout == 'orbit' && components != 'backend'"
 
+    # The knowledge base guides ship only when a knowledge base was chosen. The code
+    # itself always ships, like voice: RAG_PROVIDER decides what is deployed and shown.
+    - path: "docs/RAG_*.md"
+      when: "rag != 'none'"
+    - path: "docs/ejemplos/**"
+      when: "rag != 'none'"
+
     # `**` does not match dotfiles (.gitignore, .husky/...), so each tree needs
     # the dot patterns too, or a backend-only project would still get them.
     - path: "backend/**"
@@ -506,6 +534,11 @@ nextSteps:
   - "# Publicar makes a Bedrock version the agent uses within a minute; Historial activates older ones"
   - "# Agente IA > Memoria y límites: how much the agent remembers and the answers-per-hour cap (no deploy)"
   - "# docs/PROMPT_MANAGER.md: how it works with Bedrock, the table and the AWS console"
+  - "## KNOWLEDGE BASE (if chosen) - Agente IA > Conocimiento, deployed with the backend"
+  - "# Bedrock console > Model access: enable Amazon Titan Text Embeddings v2 and the RAG_STRUCTURING_MODEL_ID model (backend/.env)"
+  - "# Web > Configuración > Agente IA > Conocimiento (developers): 1 Subir, 2 Revisar, 3 Publicar, 4 Probar; only what you approve and publish reaches the agent"
+  - "# pgvector: put the Secrets Manager secret ARN in RAG_PGVECTOR_SECRET_ARN (backend/.env) before cdk synth; docs/RAG_PGVECTOR.md"
+  - "{{ package_manager }} run dev:demo   # Frontend demo with in-memory data at http://localhost:5174 (in frontend/)"
   - "## AFTER THE FIRST DEPLOY - connect the frontend to the backend"
   - "# npx cdk deploy (in backend/) prints an Outputs list at the end; also in the CloudFormation console > your stack > Outputs"
   - "# RestApiUrl -> frontend/.env VITE_API_BASE_URL (empty during generation)"
