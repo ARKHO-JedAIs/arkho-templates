@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Save } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { LIMITS, type PromptFilterKey, type PromptProtection } from '../guardrailsService';
 import { GuardrailCard, ToggleRow, WordsEditor } from './GuardrailParts';
 
@@ -82,8 +82,8 @@ export function PromptProtectionCards({ value, canEdit, onSave }: PromptProtecti
 
         <div className='grid gap-5'>
           <GuardrailCard
-            title='Palabras bloqueadas'
-            description='Si el mensaje trae alguna de estas palabras o frases, no se responde.'
+            title='Contenido a bloquear'
+            description='Si el mensaje trae alguno de estos textos (palabras o frases), no se responde.'
           >
             <WordsEditor
               words={form.words}
@@ -97,14 +97,18 @@ export function PromptProtectionCards({ value, canEdit, onSave }: PromptProtecti
             title='Mensaje al bloquear'
             description='Lo que ve la persona cuando se bloquea su mensaje.'
           >
-            <Input
+            <Textarea
               aria-label='Mensaje al bloquear'
+              rows={4}
               placeholder='Vacío: se usa el mensaje de rechazo de la pestaña Mensajes'
               value={form.message}
               maxLength={LIMITS.maxMessage}
               disabled={!canEdit}
               onChange={event => setForm({ ...form, message: event.target.value })}
             />
+            <p className='text-right text-xs text-muted-foreground'>
+              {form.message.length} / {LIMITS.maxMessage} caracteres
+            </p>
           </GuardrailCard>
         </div>
       </div>

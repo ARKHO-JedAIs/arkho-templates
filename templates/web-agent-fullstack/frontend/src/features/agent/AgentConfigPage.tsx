@@ -1,7 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ComponentType,
+} from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
   AlertTriangle,
+  BookOpen,
   Braces,
   Brain,
   Cpu,
@@ -52,7 +61,27 @@ import {
 } from './types';
 
 type Tab =
-  'instructions' | 'messages' | 'parameters' | 'model' | 'settings' | 'guardrails' | 'history';
+  | 'instructions'
+  | 'messages'
+  | 'parameters'
+  | 'model'
+  | 'settings'
+  | 'guardrails'
+  | 'knowledge'
+  | 'history';
+
+// The Conocimiento tab belongs to the optional knowledge base: a project generated without it has no
+// KnowledgePanel file, so it is found with a glob (never imported) and loaded only when it is opened.
+const knowledgeModules = import.meta.glob('./components/KnowledgePanel.tsx');
+const loadKnowledgePanel = knowledgeModules['./components/KnowledgePanel.tsx'] as
+  (() => Promise<{ KnowledgePanel: ComponentType }>) | undefined;
+const KnowledgePanel = loadKnowledgePanel
+  ? lazy(() => loadKnowledgePanel().then(module => ({ default: module.KnowledgePanel })))
+  : null;
+// Same value as the backend's RAG_PROVIDER: s3vectors or pgvector turns the tab on.
+const knowledgeEnabled = () =>
+  KnowledgePanel !== null &&
+  ['s3vectors', 'pgvector'].includes(import.meta.env.VITE_RAG_PROVIDER ?? '');
 
 const TABS: { id: Tab; label: string; icon: typeof ScrollText }[] = [
   { id: 'instructions', label: 'Instrucciones', icon: ScrollText },
@@ -61,6 +90,7 @@ const TABS: { id: Tab; label: string; icon: typeof ScrollText }[] = [
   { id: 'model', label: 'Modelo', icon: Cpu },
   { id: 'settings', label: 'Memoria y límites', icon: Brain },
   { id: 'guardrails', label: 'Guardrails', icon: ShieldCheck },
+  { id: 'knowledge', label: 'Conocimiento', icon: BookOpen },
   { id: 'history', label: 'Historial', icon: History },
 ];
 
@@ -316,7 +346,7 @@ export function AgentConfigPage() {
       </div>
 
       <div className='flex gap-1 border-b border-border'>
-        {TABS.map(item => (
+        {TABS.filter(item => item.id !== 'knowledge' || knowledgeEnabled()).map(item => (
           <button
             key={item.id}
             type='button'
@@ -448,6 +478,12 @@ export function AgentConfigPage() {
       {tab === 'settings' && <SettingsPanel />}
 
       {tab === 'guardrails' && <GuardrailsPanel />}
+
+      {tab === 'knowledge' && KnowledgePanel && knowledgeEnabled() && (
+        <Suspense fallback={<p className='text-sm text-muted-foreground'>Cargando…</p>}>
+          <KnowledgePanel />
+        </Suspense>
+      )}
 
       {tab === 'history' && (
         <VersionHistory current={published.version} onRestored={load} onError={handleError} />

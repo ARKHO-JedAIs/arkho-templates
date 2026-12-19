@@ -8,6 +8,8 @@ lerna-debug.log*
 .env
 .env.*
 !.env.example
+# The knowledge base demo (pnpm/npm run dev:demo) holds no values: keep it.
+!.env.demo
 node_modules
 build
 dist
